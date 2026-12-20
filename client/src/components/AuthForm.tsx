@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { PasswordInput } from "@/components/ui/PasswordInput";
-import { ApiError, login, register, resendVerification } from "@/lib/auth";
+import { ApiError, forgotPassword, login, register, resendVerification } from "@/lib/auth";
 import type { User } from "@/lib/types";
 
-type Mode = "login" | "register";
+type Mode = "login" | "register" | "forgot";
 
 const INPUT =
   "w-full rounded-xl border-[3px] border-ink bg-white px-3.5 py-2.5 font-bold outline-none focus:bg-green-tint";
@@ -23,7 +23,7 @@ export function AuthForm({ onLoggedIn }: AuthFormProps) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [sentTo, setSentTo] = useState<string | null>(null);         // "check your email" screen
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -42,10 +42,12 @@ export function AuthForm({ onLoggedIn }: AuthFormProps) {
     try {
       if (mode === "login") {
         onLoggedIn(await login(identifier, password));
-      } else {
+      } else if (mode === "register") {
         const res = await register(username, email, password);
         setSentTo(res.email);
         if (!res.emailSent) setNotice(res.message);
+      } else {
+        setNotice(await forgotPassword(email));
       }
     } catch (err) {
       if (err instanceof ApiError && err.code === "EMAIL_NOT_VERIFIED") {
@@ -81,6 +83,29 @@ export function AuthForm({ onLoggedIn }: AuthFormProps) {
           <Button variant="sun" size="sm" onClick={() => { setSentTo(null); switchMode("login"); }}>Back to log in</Button>
         </div>
       </div>
+    );
+  }
+
+  // ---------- Forgot password ----------
+  if (mode === "forgot") {
+    return (
+      <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="cb-rise space-y-3">
+        <p className="font-display text-2xl font-semibold">Forgot your password?</p>
+        <p className="font-bold text-muted">Enter your email and we&apos;ll send you a reset link.</p>
+        <label className="block">
+          <span className="sr-only">Email</span>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email"
+            autoComplete="email" maxLength={254} className={INPUT} />
+        </label>
+        {error && <p className="rounded-xl border-[3px] border-ink bg-rival-tint px-3 py-2 text-sm font-extrabold">{error}</p>}
+        {notice && <p className="rounded-xl border-[3px] border-ink bg-green-tint px-3 py-2 text-sm font-extrabold">{notice}</p>}
+        <div className="flex flex-wrap gap-2.5">
+          <Button type="submit" variant="green" size="sm" disabled={loading || !email}>
+            {loading ? "Sending…" : "Send reset link"}
+          </Button>
+          <Button type="button" variant="white" size="sm" onClick={() => switchMode("login")}>Back to log in</Button>
+        </div>
+      </form>
     );
   }
 
@@ -127,6 +152,12 @@ export function AuthForm({ onLoggedIn }: AuthFormProps) {
         placeholder={mode === "register" ? "Password (8+ characters)" : "Password"}
         autoComplete={mode === "register" ? "new-password" : "current-password"}
       />
+
+      {mode === "login" && (
+        <button type="button" onClick={() => switchMode("forgot")} className="text-sm font-extrabold underline hover:text-green-dark">
+          Forgot password?
+        </button>
+      )}
 
       {error && (
         <div className="rounded-xl border-[3px] border-ink bg-rival-tint px-3 py-2 text-sm font-extrabold">

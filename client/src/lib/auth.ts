@@ -91,3 +91,20 @@ export async function fetchMe(): Promise<User | null> {
     return null;
   }
 }
+
+export async function forgotPassword(email: string): Promise<string> {
+  const data = await request<{ message: string }>("/api/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+  return data.message;
+}
+
+export async function resetPassword(token: string, password: string): Promise<User> {
+  const data = await request<{ token: string; user: User }>("/api/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ token, password }),
+  });
+  setToken(data.token);
+  return data.user;
+}

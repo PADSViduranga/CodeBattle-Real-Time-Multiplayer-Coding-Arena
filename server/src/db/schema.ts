@@ -10,6 +10,8 @@ export const users = pgTable("users", {
   emailVerified: boolean("email_verified").notNull().default(false),
   verifyTokenHash: text("verify_token_hash"), // sha256 of the emailed token, never the token itself
   verifyExpiresAt: timestamp("verify_expires_at", { withTimezone: true }),
+  resetTokenHash: text("reset_token_hash"), // sha256 of the emailed reset token
+  resetExpiresAt: timestamp("reset_expires_at", { withTimezone: true }),
   rating: integer("rating").notNull().default(1200),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
