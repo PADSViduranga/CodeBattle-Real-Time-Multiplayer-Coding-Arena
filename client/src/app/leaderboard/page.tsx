@@ -1,73 +1,113 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
-import { fetchMe } from "@/lib/auth";
+import { AppNav } from "@/components/AppNav";
+import { clearToken, fetchMe } from "@/lib/auth";
 import { fetchLeaderboard } from "@/lib/stats";
-import type { LeaderboardEntry } from "@/lib/types";
+import type { LeaderboardEntry, User } from "@/lib/types";
 
-const MEDALS: Record<number, string> = { 1: "🥇", 2: "🥈", 3: "🥉" };
+const PODIUM = [
+  { place: 2, height: "h-[120px]", block: "bg-[#E3E8DF]", avatar: "bg-green", size: "h-[84px] w-[84px] text-[40px]", delay: "cb-d3", text: "text-[56px]" },
+  { place: 1, height: "h-[170px]", block: "bg-sun", avatar: "bg-sun", size: "h-[100px] w-[100px] text-[48px]", delay: "cb-d1", text: "text-[72px]" },
+  { place: 3, height: "h-[90px]", block: "bg-rival", avatar: "bg-rival", size: "h-[84px] w-[84px] text-[40px]", delay: "cb-d5", text: "text-[48px]" },
+];
+
+const winRate = (r: LeaderboardEntry) => (r.gamesPlayed ? `${Math.round((r.wins / r.gamesPlayed) * 100)}%` : "—");
 
 export default function LeaderboardPage() {
   const [rows, setRows] = useState<LeaderboardEntry[] | null>(null);
-  const [me, setMe] = useState<string | null>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     fetchLeaderboard().then(setRows).catch((e: Error) => setError(e.message));
-    void fetchMe().then((u) => setMe(u?.username ?? null));
+    void fetchMe().then(setUser);
   }, []);
 
+  const logout = () => {
+    clearToken();
+    setUser(null);
+  };
+
+  const top3 = rows?.slice(0, 3) ?? [];
+  const rest = rows?.slice(3) ?? [];
+
   return (
-    <main className="mx-auto max-w-3xl p-6">
-      <Link href="/play" className="text-sm text-slate-400 hover:text-white">
-        ← Back to lobby
-      </Link>
-      <h1 className="mt-4 text-3xl font-bold">🏅 Leaderboard</h1>
-      <p className="mt-1 text-slate-400">Top 20 players by ELO rating</p>
+    <div className="min-h-screen bg-ground">
+      <AppNav active="leaderboard" user={user} onLogout={logout} />
 
-      {error && <p className="mt-6 rounded-lg bg-red-500/10 p-4 text-red-300">{error}</p>}
-      {!rows && !error && <p className="mt-6 animate-pulse text-slate-400">Loading...</p>}
-      {rows && rows.length === 0 && (
-        <p className="mt-6 text-slate-400">No ranked players yet. Be the first!</p>
-      )}
+      <main className="mx-auto max-w-[1000px] px-8 pb-16 pt-11">
+        <h1 className="text-center font-display text-[54px] font-bold">Leaderboard</h1>
+        <p className="mt-2 text-center text-lg text-muted">Top players by rating. Win rated matches to climb.</p>
 
-      {rows && rows.length > 0 && (
-        <div className="mt-6 overflow-hidden rounded-xl border border-slate-800">
-          <table className="w-full text-left">
-            <thead className="bg-slate-900 text-sm text-slate-400">
-              <tr>
-                <th className="px-4 py-3">Rank</th>
-                <th className="px-4 py-3">Player</th>
-                <th className="px-4 py-3 text-right">Rating</th>
-                <th className="px-4 py-3 text-right">Wins</th>
-                <th className="px-4 py-3 text-right">Games</th>
-                <th className="px-4 py-3 text-right">Win rate</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr
-                  key={r.username}
-                  className={`border-t border-slate-800 ${r.username === me ? "bg-indigo-500/10" : ""}`}
-                >
-                  <td className="px-4 py-3 font-mono">{MEDALS[r.rank] ?? `#${r.rank}`}</td>
-                  <td className="px-4 py-3 font-semibold">
-                    {r.username}
-                    {r.username === me && <span className="ml-2 text-xs text-indigo-300">(you)</span>}
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono font-bold">{r.rating}</td>
-                  <td className="px-4 py-3 text-right">{r.wins}</td>
-                  <td className="px-4 py-3 text-right">{r.gamesPlayed}</td>
-                  <td className="px-4 py-3 text-right text-slate-400">
-                    {r.gamesPlayed ? `${Math.round((r.wins / r.gamesPlayed) * 100)}%` : "—"}
-                  </td>
+        {error && <p className="mt-8 rounded-2xl border-[3px] border-ink bg-rival-tint p-4 font-extrabold">{error}</p>}
+        {!rows && !error && <p className="cb-pulse mt-8 text-center font-extrabold text-muted">Loading…</p>}
+        {rows && rows.length === 0 && (
+          <p className="mt-8 text-center font-extrabold text-muted">No ranked players yet. Be the first!</p>
+        )}
+
+        {top3.length > 0 && (
+          <div className="mt-10 flex items-end justify-center gap-4">
+            {PODIUM.map((slot) => {
+              const p = top3[slot.place - 1];
+              if (!p) return <div key={slot.place} className="flex-[0_1_220px]" />;
+              const me = p.username === user?.username;
+              return (
+                <div key={slot.place} className="flex flex-[0_1_220px] flex-col items-center">
+                  {slot.place === 1 && (
+                    <svg className="cb-bob" width="44" height="30" viewBox="0 0 44 30" fill="#FFD23F" stroke="#1B2A1F" strokeWidth="3" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M3 27L6 6l10 9 6-12 6 12 10-9 3 21z" />
+                    </svg>
+                  )}
+                  <span className={`${me ? "cb-wiggle" : slot.place === 1 ? "cb-pulse" : ""} mt-1 flex items-center justify-center rounded-full border-4 border-ink font-display font-bold uppercase ${slot.size} ${slot.avatar}`}>
+                    {p.username[0]}
+                  </span>
+                  <div className="mt-2 text-lg font-extrabold">
+                    {p.username} {me && <span className="text-[13px] text-green-dark">(you)</span>}
+                  </div>
+                  <div className="font-code font-semibold text-muted">{p.rating}</div>
+                  <div className={`cb-up ${slot.delay} mt-2.5 flex w-full items-center justify-center rounded-t-[20px] border-[3px] border-ink font-display font-bold ${slot.height} ${slot.block} ${slot.text}`}>
+                    {slot.place}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {rest.length > 0 && (
+          <div className="cb-rise cb-d4 overflow-x-auto rounded-3xl border-[3px] border-ink bg-white shadow-chunky">
+            <table className="w-full min-w-[620px] border-separate border-spacing-0">
+              <thead>
+                <tr className="text-left text-sm font-extrabold text-muted">
+                  <th scope="col" className="w-[12%] border-b-[3px] border-ink px-5 py-3.5">Rank</th>
+                  <th scope="col" className="w-[36%] border-b-[3px] border-ink px-5 py-3.5">Player</th>
+                  <th scope="col" className="w-[14%] border-b-[3px] border-ink px-5 py-3.5 text-right">Rating</th>
+                  <th scope="col" className="w-[12%] border-b-[3px] border-ink px-5 py-3.5 text-right">Wins</th>
+                  <th scope="col" className="w-[12%] border-b-[3px] border-ink px-5 py-3.5 text-right">Games</th>
+                  <th scope="col" className="w-[14%] border-b-[3px] border-ink px-5 py-3.5 text-right">Win rate</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </main>
+              </thead>
+              <tbody>
+                {rest.map((r) => {
+                  const me = r.username === user?.username;
+                  const cell = `border-b-2 border-[#E3E8DF] px-5 py-3.5 ${me ? "bg-green-tint" : ""}`;
+                  return (
+                    <tr key={r.username}>
+                      <td className={`${cell} font-display text-xl font-semibold`}>{r.rank}</td>
+                      <th scope="row" className={`${cell} text-left font-extrabold`}>{r.username}{me ? " (you)" : ""}</th>
+                      <td className={`${cell} text-right font-code font-semibold`}>{r.rating}</td>
+                      <td className={`${cell} text-right font-bold`}>{r.wins}</td>
+                      <td className={`${cell} text-right font-bold`}>{r.gamesPlayed}</td>
+                      <td className={`${cell} text-right font-bold text-muted`}>{winRate(r)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </main>
+    </div>
   );
 }

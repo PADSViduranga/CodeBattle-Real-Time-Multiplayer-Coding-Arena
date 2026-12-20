@@ -137,6 +137,8 @@ export default function PlayPage() {
         end={end}
         myId={myId}
         loggedIn={user !== null}
+        problemTitle={battle?.problem.title}
+        rivalName={battle?.players.find((p) => p.id !== myId)?.name}
         onPlayAgain={() => {
           setBattle(null);
           setEnd(null);
