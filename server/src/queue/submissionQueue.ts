@@ -6,12 +6,27 @@ import type { TestCase, JudgeResult } from "../sandbox/judge";
 export const QUEUE_NAME = "submissions";
 
 export interface SubmissionJob {
+  mode?: "judge" | "run"; // judge = check against tests, run = just run on custom input
   language: LanguageId;
   code: string;
   tests: TestCase[];
+  input?: string;
   roomId?: string;
   playerId?: string;
 }
+
+// Result of a plain "run" (no judging)
+export interface RunOutput {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  outputLimitExceeded: boolean;
+  compileError: boolean;
+  durationMs: number;
+}
+
+export type JobResult = JudgeResult | RunOutput;
 
 // BullMQ opens its own Redis connections from these options
 const redisUrl = new URL(config.redisUrl);
@@ -21,14 +36,13 @@ export const bullConnection = {
   maxRetriesPerRequest: null,
 };
 
-export const submissionQueue = new Queue<SubmissionJob, JudgeResult>(QUEUE_NAME, {
+export const submissionQueue = new Queue<SubmissionJob, JobResult>(QUEUE_NAME, {
   connection: bullConnection,
   defaultJobOptions: {
-    attempts: 1,                                   // don't re-run player code automatically
-    removeOnComplete: { age: 3600, count: 1000 },  // keep finished jobs for 1 hour
+    attempts: 1,
+    removeOnComplete: { age: 3600, count: 1000 },
     removeOnFail: { age: 24 * 3600 },
   },
 });
 
-// Lets us wait for a specific job's result
 export const submissionEvents = new QueueEvents(QUEUE_NAME, { connection: bullConnection });

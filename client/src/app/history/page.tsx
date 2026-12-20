@@ -2,14 +2,17 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { fetchMe } from "@/lib/auth";
+import { AppNav } from "@/components/AppNav";
+import { Mascot } from "@/components/ui/Mascot";
+import { LinkButton } from "@/components/ui/Button";
+import { clearToken, fetchMe } from "@/lib/auth";
 import { fetchMyMatches } from "@/lib/stats";
 import type { MatchHistoryItem, User } from "@/lib/types";
 
 const RESULT_STYLE = {
-  win: "bg-emerald-500/15 text-emerald-300",
-  loss: "bg-red-500/15 text-red-300",
-  draw: "bg-slate-500/15 text-slate-300",
+  win: { row: "bg-green-tint", badge: "bg-green" },
+  loss: { row: "bg-rival-tint", badge: "bg-rival" },
+  draw: { row: "bg-sun-tint", badge: "bg-sun" },
 };
 
 const REASON = { solved: "solved", time_up: "time up", forfeit: "forfeit" };
@@ -26,65 +29,75 @@ export default function HistoryPage() {
     });
   }, []);
 
+  const logout = () => {
+    clearToken();
+    setUser(null);
+    setRows(null);
+  };
+
+  const wins = rows?.filter((m) => m.result === "win").length ?? 0;
+
   return (
-    <main className="mx-auto max-w-3xl p-6">
-      <Link href="/" className="text-sm text-slate-400 hover:text-white">
-        ← Back to lobby
-      </Link>
-      <h1 className="mt-4 text-3xl font-bold">📜 Match history</h1>
-      {user && (
-        <p className="mt-1 text-slate-400">
-          {user.username} · ⭐ Rating {user.rating}
-        </p>
-      )}
+    <div className="min-h-screen bg-ground">
+      <AppNav active="history" user={user ?? null} onLogout={logout} />
 
-      {user === undefined && <p className="mt-6 animate-pulse text-slate-400">Loading...</p>}
-      {user === null && (
-        <p className="mt-6 text-slate-400">
-          <Link href="/" className="text-indigo-300 underline">Log in</Link> to see your match history.
-        </p>
-      )}
-      {error && <p className="mt-6 rounded-lg bg-red-500/10 p-4 text-red-300">{error}</p>}
-      {user && rows && rows.length === 0 && (
-        <p className="mt-6 text-slate-400">No matches yet. Go win one!</p>
-      )}
+      <main className="mx-auto max-w-[860px] px-8 pb-16 pt-11">
+        <h1 className="font-display text-[54px] font-bold">Match history</h1>
 
-      {rows && rows.length > 0 && (
-        <ul className="mt-6 space-y-3">
-          {rows.map((m) => (
-            <li
-              key={m.id}
-              className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900 px-4 py-3"
-            >
-              <div>
-                <div className="font-semibold">
-                  vs {m.opponent}
-                  <span className="ml-2 text-sm font-normal text-slate-400">· {m.problem}</span>
-                </div>
-                <div className="text-xs text-slate-500">
-                  {new Date(m.endedAt).toLocaleString()} · {REASON[m.endReason]}
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className={`rounded px-2 py-1 text-xs font-bold uppercase ${RESULT_STYLE[m.result]}`}>
-                  {m.result}
-                </span>
-                <span
-                  className={`w-14 text-right font-mono font-bold ${
-                    m.ratingChange === null
-                      ? "text-slate-500"
-                      : m.ratingChange >= 0
-                        ? "text-emerald-400"
-                        : "text-red-400"
-                  }`}
-                >
-                  {m.ratingChange === null ? "—" : `${m.ratingChange >= 0 ? "+" : ""}${m.ratingChange}`}
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </main>
+        {user === undefined && <p className="cb-pulse mt-6 font-extrabold text-muted">Loading…</p>}
+
+        {user === null && (
+          <div className="cb-rise mt-8 flex flex-wrap items-center gap-8 rounded-3xl border-[3px] border-ink bg-white p-8 shadow-chunky">
+            <Mascot mood="search" size={110} className="cb-bob" />
+            <div className="flex-[1_1_300px]">
+              <p className="font-display text-2xl font-semibold">Who goes there?</p>
+              <p className="mt-1 font-bold text-muted">Log in to see your battles and rating changes.</p>
+              <LinkButton href="/play" className="mt-4">Log in to play</LinkButton>
+            </div>
+          </div>
+        )}
+
+        {user && (
+          <p className="mt-2 text-lg font-bold text-muted">
+            {user.username} · rating {user.rating}
+            {rows && rows.length > 0 && ` · ${wins} wins in your last ${rows.length} games`}
+          </p>
+        )}
+
+        {error && <p className="mt-6 rounded-2xl border-[3px] border-ink bg-rival-tint p-4 font-extrabold">{error}</p>}
+
+        {user && rows && rows.length === 0 && (
+          <div className="cb-rise mt-8 rounded-3xl border-[3px] border-ink bg-white p-8 text-center shadow-chunky">
+            <p className="font-display text-2xl font-semibold">No battles yet!</p>
+            <p className="mt-1 font-bold text-muted">Your first victory is one click away.</p>
+            <LinkButton href="/play" className="mt-4">Find a match</LinkButton>
+          </div>
+        )}
+
+        {rows && rows.length > 0 && (
+          <ul className="mt-8 flex flex-col gap-3">
+            {rows.map((m, i) => {
+              const style = RESULT_STYLE[m.result];
+              return (
+                <li key={m.id} className={`cb-rise cb-d${Math.min(i + 1, 6)} cb-lift flex flex-wrap items-center justify-between gap-3 rounded-[18px] border-[3px] border-ink px-5 py-4 shadow-chunky-sm ${style.row}`}>
+                  <div className="flex items-center gap-4">
+                    <span className={`rounded-lg border-2 border-ink px-2.5 py-0.5 text-[13px] font-extrabold uppercase ${style.badge}`}>{m.result}</span>
+                    <div>
+                      <div className="text-[17px] font-extrabold">vs {m.opponent}<span className="ml-2 text-[15px] font-bold text-muted">· {m.problem}</span></div>
+                      <div className="text-[13px] font-semibold text-muted">{new Date(m.endedAt).toLocaleString()} · {REASON[m.endReason]}</div>
+                    </div>
+                  </div>
+                  <span className={`font-code text-xl font-semibold ${m.ratingChange === null ? "text-muted" : m.ratingChange >= 0 ? "text-green-dark" : "text-[#B3261E]"}`}>
+                    {m.ratingChange === null ? "—" : `${m.ratingChange >= 0 ? "+" : "−"}${Math.abs(m.ratingChange)}`}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <Link href="/play" className="mt-8 inline-block font-extrabold underline">Back to the lobby</Link>
+      </main>
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 import { submissionQueue, submissionEvents } from "../queue/submissionQueue";
 import { startSubmissionWorker } from "../queue/worker";
-import type { TestCase } from "../sandbox/judge";
+import type { JudgeResult, TestCase } from "../sandbox/judge";
 
 const tests: TestCase[] = [
   { input: "2 3\n", expectedOutput: "5" },
@@ -30,7 +30,7 @@ async function main() {
   console.log(`📥 Queued ${N} submissions at the same time\n`);
 
   const results = await Promise.all(
-    jobs.map((job) => job.waitUntilFinished(submissionEvents, 60_000))
+    jobs.map((job) => job.waitUntilFinished(submissionEvents, 60_000) as Promise<JudgeResult>)
   );
 
   const passed = results.filter((r) => r.verdict === "passed").length;

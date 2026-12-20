@@ -1,6 +1,72 @@
 @import "tailwindcss";
 
+@theme {
+  --color-ink: #1B2A1F;
+  --color-ground: #F3FAEC;
+  --color-muted: #4B5A4F;
+  --color-green: #3CCB5A;
+  --color-green-dark: #1E7A35;
+  --color-green-tint: #E5F6DC;
+  --color-sun: #FFD23F;
+  --color-sun-tint: #FFF1C7;
+  --color-rival: #FF8A3D;
+  --color-rival-tint: #FFE8D6;
+  --color-code: #1B2A1F;
+
+  --font-display: var(--font-fredoka), system-ui, sans-serif;
+  --font-body: var(--font-nunito), system-ui, sans-serif;
+  --font-code: var(--font-jetbrains), ui-monospace, monospace;
+
+  --shadow-chunky-sm: 3px 3px 0 #1B2A1F;
+  --shadow-chunky: 5px 5px 0 #1B2A1F;
+  --shadow-chunky-lg: 8px 8px 0 #1B2A1F;
+}
+
 body {
-  background: #020617;
-  color: #f1f5f9;
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+}
+
+/* ---------- Animations (all switched off for "reduce motion") ---------- */
+.cb-rise { animation: cb-rise 0.6s cubic-bezier(.2,1.4,.4,1) both; }
+.cb-up { transform-origin: bottom; animation: cb-up 0.8s cubic-bezier(.2,1.3,.4,1) both; }
+.cb-d1 { animation-delay: .08s; } .cb-d2 { animation-delay: .16s; } .cb-d3 { animation-delay: .24s; }
+.cb-d4 { animation-delay: .32s; } .cb-d5 { animation-delay: .4s; }  .cb-d6 { animation-delay: .48s; }
+.cb-bob { animation: cb-bob 1.4s ease-in-out infinite alternate; }
+.cb-wiggle { animation: cb-wiggle .9s ease-in-out infinite alternate; }
+.cb-pulse { animation: cb-pulse 1s ease-in-out infinite alternate; }
+.cb-grow { animation: cb-grow 1.2s cubic-bezier(.2,.8,.3,1) both; }
+.cb-spin { animation: cb-spin 14s linear infinite; }
+.cb-spin-fast { animation: cb-spin 3s linear infinite; }
+.cb-blink { animation: cb-blink 1s steps(1) infinite; }
+.cb-drift { animation: cb-drift 3s ease-in-out infinite alternate; }
+.cb-ring { animation: cb-ring 2.4s ease-out infinite; }
+.cb-stripes {
+  background-image: repeating-linear-gradient(45deg, rgba(27,42,31,.18) 0 10px, transparent 10px 20px);
+  background-size: 28px 28px;
+  animation: cb-stripes .8s linear infinite;
+}
+
+/* Chunky game buttons: lift on hover, squash into the shadow on click */
+.cb-press { transition: transform .12s ease, box-shadow .12s ease; }
+.cb-press:hover { transform: translate(-2px, -2px) rotate(-1deg); }
+.cb-press:active { transform: translate(4px, 4px); box-shadow: 0 0 0 #1B2A1F !important; }
+.cb-lift { transition: transform .15s ease; }
+.cb-lift:hover { transform: translateY(-6px) rotate(-1deg); }
+
+@keyframes cb-rise { from { transform: translateY(28px) scale(.94); } }
+@keyframes cb-up { from { transform: scaleY(0); } }
+@keyframes cb-bob { from { transform: translateY(-10px); } to { transform: translateY(0); } }
+@keyframes cb-wiggle { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+@keyframes cb-pulse { from { transform: scale(1); } to { transform: scale(1.06); } }
+@keyframes cb-grow { from { width: 0; } }
+@keyframes cb-spin { to { transform: rotate(360deg); } }
+@keyframes cb-blink { 50% { opacity: 0; } }
+@keyframes cb-drift { from { transform: translateY(-14px) rotate(-20deg); } to { transform: translateY(14px) rotate(25deg); } }
+@keyframes cb-ring { from { transform: scale(.35); } to { transform: scale(1.25); opacity: 0; } }
+@keyframes cb-stripes { to { background-position: 28px 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  [class*="cb-"] { animation: none !important; transition: none !important; }
 }
