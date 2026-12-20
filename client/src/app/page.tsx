@@ -7,14 +7,9 @@ import { authenticate, clearToken, fetchMe } from "@/lib/auth";
 import type { BattleEnd, BattleStart, User } from "@/lib/types";
 import { Lobby } from "@/components/Lobby";
 import { BattleScreen } from "@/components/BattleScreen";
+import { ResultScreen } from "@/components/ResultScreen";
 
 type Phase = "lobby" | "queued" | "battle" | "ended";
-
-const REASON_TEXT: Record<BattleEnd["reason"], string> = {
-  solved: "solved the problem first",
-  time_up: "time ran out",
-  forfeit: "opponent left the battle",
-};
 
 export default function Home() {
   const [socket, setSocket] = useState<Socket | null>(null);
@@ -107,28 +102,17 @@ export default function Home() {
   }
 
   if (phase === "ended" && end) {
-    const won = end.winnerId === myId;
-    const draw = end.winnerId === null;
     return (
-      <main className="flex min-h-screen items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-8 text-center shadow-2xl">
-          <div className="text-6xl">{draw ? "🤝" : won ? "🏆" : "💀"}</div>
-          <h1 className="mt-4 text-3xl font-bold">{draw ? "Draw" : won ? "You won!" : "You lost"}</h1>
-          <p className="mt-2 text-slate-400">
-            {draw ? "Time ran out" : won ? `You ${REASON_TEXT[end.reason]}` : `Your opponent ${REASON_TEXT[end.reason]}`}
-          </p>
-          <button
-            onClick={() => {
-              setBattle(null);
-              setEnd(null);
-              setPhase("lobby");
-            }}
-            className="mt-6 w-full rounded-lg bg-indigo-600 px-4 py-3 font-semibold hover:bg-indigo-500"
-          >
-            Play again
-          </button>
-        </div>
-      </main>
+      <ResultScreen
+        end={end}
+        myId={myId}
+        loggedIn={user !== null}
+        onPlayAgain={() => {
+          setBattle(null);
+          setEnd(null);
+          setPhase("lobby");
+        }}
+      />
     );
   }
 

@@ -58,10 +58,29 @@ export interface BattleEnd {
   roomId: string;
   winnerId: string | null;
   reason: "solved" | "time_up" | "forfeit";
+  ratingChanges?: Record<string, number>;
 }
 
 export interface User {
   id: string;
   username: string;
   rating: number;
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  username: string;
+  rating: number;
+  gamesPlayed: number;
+  wins: number;
+}
+
+export interface MatchHistoryItem {
+  id: string;
+  problem: string;
+  opponent: string;
+  result: "win" | "loss" | "draw";
+  ratingChange: number | null;
+  endReason: "solved" | "time_up" | "forfeit";
+  endedAt: string;
 }

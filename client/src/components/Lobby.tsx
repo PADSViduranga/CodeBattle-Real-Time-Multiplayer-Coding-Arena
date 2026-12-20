@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import type { User } from "@/lib/types";
 import { AuthForm } from "./AuthForm";
@@ -92,6 +93,17 @@ export function Lobby({ connected, queued, user, onFindMatch, onCancel, onAuth, 
             </div>
           </div>
         )}
+
+        <div className="mt-6 flex justify-center gap-6 border-t border-slate-800 pt-4 text-sm">
+          <Link href="/leaderboard" className="text-slate-400 hover:text-white">
+            🏅 Leaderboard
+          </Link>
+          {user && (
+            <Link href="/history" className="text-slate-400 hover:text-white">
+              📜 Match history
+            </Link>
+          )}
+        </div>
       </div>
     </main>
   );
