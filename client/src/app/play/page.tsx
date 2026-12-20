@@ -10,9 +10,10 @@ import { Splash } from "@/components/Splash";
 import { Lobby } from "@/components/Lobby";
 import { Searching } from "@/components/Searching";
 import { BattleScreen } from "@/components/BattleScreen";
+import { VersusIntro } from "@/components/VersusIntro";
 import { ResultScreen } from "@/components/ResultScreen";
 
-type Phase = "splash" | "lobby" | "queued" | "battle" | "ended";
+type Phase = "splash" | "lobby" | "queued" | "versus" | "battle" | "ended";
 
 export default function PlayPage() {
   const [socket, setSocket] = useState<Socket | null>(null);
@@ -59,7 +60,7 @@ export default function PlayPage() {
     const onStart = (b: BattleStart) => {
       setBattle(b);
       setEnd(null);
-      setPhase("battle");
+      setPhase("versus");
     };
     const onEnd = (e: BattleEnd) => {
       setEnd(e);
@@ -85,6 +86,7 @@ export default function PlayPage() {
   }, []);
 
   const finishSplash = useCallback(() => setPhase("lobby"), []);
+  const startBattle = useCallback(() => setPhase("battle"), []);
 
   const handleAuth = async (mode: "login" | "register", username: string, password: string) => {
     const u = await authenticate(mode, username, password);
@@ -121,8 +123,12 @@ export default function PlayPage() {
     return <Searching user={user} guestName={guestName} language={language} onCancel={cancel} />;
   }
 
+  if (phase === "versus" && battle && myId) {
+    return <VersusIntro battle={battle} myId={myId} onDone={startBattle} />;
+  }
+
   if (phase === "battle" && battle && socket && myId) {
-    return <BattleScreen key={battle.roomId} battle={battle} myId={myId} socket={socket} />;
+    return <BattleScreen key={battle.roomId} battle={battle} myId={myId} socket={socket} initialLanguage={language} />;
   }
 
   if (phase === "ended" && end) {

@@ -1,61 +1,96 @@
 "use client";
 
-import Editor from "@monaco-editor/react";
+import Editor, { type BeforeMount } from "@monaco-editor/react";
 import { useEffect, useState } from "react";
 import type { Socket } from "socket.io-client";
-import type { BattleStart, JudgeResult, LanguageId, Progress } from "@/lib/types";
+import { LogoMark } from "@/components/ui/Logo";
+import { Button } from "@/components/ui/Button";
+import { LANGUAGES, LANGUAGE_LABELS, setPreferredLanguage } from "@/lib/prefs";
+import type { BattleStart, JudgeResult, LanguageId, Progress, RunOutput } from "@/lib/types";
 
 const VERDICT_LABEL: Record<string, string> = {
-  passed: "✅ Passed",
-  wrong_answer: "❌ Wrong answer",
-  compile_error: "🛠️ Compile error",
-  runtime_error: "💥 Runtime error",
-  time_limit_exceeded: "⏱️ Time limit exceeded",
-  output_limit_exceeded: "📜 Output limit exceeded",
+  passed: "Passed",
+  wrong_answer: "Wrong answer",
+  compile_error: "Compile error",
+  runtime_error: "Runtime error",
+  time_limit_exceeded: "Too slow (time limit)",
+  output_limit_exceeded: "Too much output",
+};
+
+// Editor colours that match the design
+const defineTheme: BeforeMount = (monaco) => {
+  monaco.editor.defineTheme("codebattle", {
+    base: "vs-dark",
+    inherit: true,
+    rules: [
+      { token: "keyword", foreground: "FFD23F" },
+      { token: "comment", foreground: "A9B9AB", fontStyle: "italic" },
+      { token: "string", foreground: "B8F28A" },
+      { token: "number", foreground: "FF9F8A" },
+    ],
+    colors: {
+      "editor.background": "#1B2A1F",
+      "editor.lineHighlightBackground": "#24362A",
+      "editorLineNumber.foreground": "#7F9284",
+      "editorCursor.foreground": "#FFD23F",
+    },
+  });
 };
 
 const formatTime = (ms: number) => {
   const total = Math.ceil(ms / 1000);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 };
 
-function ProgressBar({ label, progress }: { label: string; progress: Progress | null }) {
+function MiniProgress({ name, progress, color, reverse }: { name: string; progress: Progress | null; color: string; reverse?: boolean }) {
   const pct = progress ? (progress.passed / progress.total) * 100 : 0;
   return (
-    <div>
-      <div className="mb-1 flex justify-between text-sm">
-        <span className="text-slate-300">{label}</span>
-        <span className="text-slate-400">
-          {progress ? `${progress.passed}/${progress.total}` : "no submissions"}
-        </span>
-      </div>
-      <div className="h-2 overflow-hidden rounded-full bg-slate-800">
-        <div className="h-full bg-emerald-500 transition-all duration-500" style={{ width: `${pct}%` }} />
+    <div className={`flex items-center gap-2.5 ${reverse ? "flex-row-reverse" : ""}`}>
+      <span className={`flex h-[42px] w-[42px] items-center justify-center rounded-full border-[3px] border-ink font-display text-xl font-bold uppercase ${color}`}>
+        {name[0]}
+      </span>
+      <div className="w-[150px]">
+        <div className="flex justify-between text-sm font-extrabold">
+          <span className="truncate">{name}</span>
+          <span>{progress ? `${progress.passed}/${progress.total}` : "0"}</span>
+        </div>
+        <div className="mt-1 h-3 overflow-hidden rounded-full border-2 border-ink bg-ground">
+          <div className={`h-full transition-[width] duration-700 ${color}`} style={{ width: `${pct}%` }} />
+        </div>
       </div>
     </div>
   );
 }
 
+type FeedItem = { id: number; text: string; tone: "me" | "rival" | "info" };
+const FEED_STYLE = { me: "bg-green-tint", rival: "bg-rival-tint", info: "bg-sun-tint" };
+const DOT_STYLE = { me: "bg-green", rival: "bg-rival", info: "bg-sun" };
+
 interface BattleScreenProps {
   battle: BattleStart;
   myId: string;
   socket: Socket;
+  initialLanguage: LanguageId;
 }
 
-export function BattleScreen({ battle, myId, socket }: BattleScreenProps) {
+export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleScreenProps) {
   const me = battle.players.find((p) => p.id === myId);
-  const opponent = battle.players.find((p) => p.id !== myId);
+  const rival = battle.players.find((p) => p.id !== myId);
+  const rivalName = rival?.name ?? "Rival";
 
-  const [language, setLanguage] = useState<LanguageId>("python");
+  const [language, setLanguage] = useState<LanguageId>(initialLanguage);
   const [code, setCode] = useState<Record<LanguageId, string>>(battle.problem.starterCode);
+  const [customInput, setCustomInput] = useState(battle.problem.examples[0]?.input ?? "");
+  const [tab, setTab] = useState<"input" | "results">("input");
   const [submitting, setSubmitting] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [runOutput, setRunOutput] = useState<RunOutput | null>(null);
   const [lastResult, setLastResult] = useState<JudgeResult | null>(null);
   const [myProgress, setMyProgress] = useState<Progress | null>(null);
-  const [oppProgress, setOppProgress] = useState<Progress | null>(null);
-  const [feed, setFeed] = useState<string[]>([]);
+  const [rivalProgress, setRivalProgress] = useState<Progress | null>(null);
+  const [feed, setFeed] = useState<FeedItem[]>([]);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
 
-  // Countdown timer
   useEffect(() => {
     const tick = () => setTimeLeft(Math.max(0, battle.endsAt - Date.now()));
     tick();
@@ -63,146 +98,238 @@ export function BattleScreen({ battle, myId, socket }: BattleScreenProps) {
     return () => clearInterval(id);
   }, [battle.endsAt]);
 
-  // Live battle events
   useEffect(() => {
-    const addFeed = (msg: string) =>
-      setFeed((f) => [`${new Date().toLocaleTimeString()}  ${msg}`, ...f].slice(0, 20));
+    const addFeed = (text: string, tone: FeedItem["tone"]) =>
+      setFeed((f) => [{ id: Date.now() + Math.random(), text, tone }, ...f].slice(0, 12));
 
     const onQueued = () => setSubmitting(true);
     const onResult = (r: JudgeResult) => {
       setSubmitting(false);
       setLastResult(r);
+      setTab("results");
+    };
+    const onRunResult = (r: RunOutput) => {
+      setRunning(false);
+      setRunOutput(r);
+      addFeed(`You ran custom input (${r.durationMs} ms)`, "me");
     };
     const onProgress = (p: Progress) => {
-      if (p.playerId === myId) setMyProgress(p);
-      else {
-        setOppProgress(p);
-        addFeed(`${opponent?.name ?? "Opponent"}: ${p.passed}/${p.total} — ${VERDICT_LABEL[p.verdict]}`);
+      if (p.playerId === myId) {
+        setMyProgress(p);
+        addFeed(`You: ${p.passed}/${p.total} — ${VERDICT_LABEL[p.verdict]}`, "me");
+      } else {
+        setRivalProgress(p);
+        addFeed(`${rivalName} passed ${p.passed}/${p.total} tests`, "rival");
       }
     };
-    const onOpponentSubmitted = () => addFeed(`${opponent?.name ?? "Opponent"} submitted code 👀`);
+    const onRivalSubmitted = () => addFeed(`${rivalName} submitted code!`, "rival");
+    const onRivalRan = () => addFeed(`${rivalName} is testing their code…`, "rival");
     const onError = (e: { message: string }) => {
       setSubmitting(false);
-      addFeed(`⚠️ ${e.message}`);
+      setRunning(false);
+      addFeed(e.message, "info");
     };
 
     socket.on("battle:submission_queued", onQueued);
     socket.on("battle:result", onResult);
+    socket.on("battle:run_result", onRunResult);
     socket.on("battle:progress", onProgress);
-    socket.on("battle:opponent_submitted", onOpponentSubmitted);
+    socket.on("battle:opponent_submitted", onRivalSubmitted);
+    socket.on("battle:opponent_ran", onRivalRan);
     socket.on("battle:error", onError);
     return () => {
       socket.off("battle:submission_queued", onQueued);
       socket.off("battle:result", onResult);
+      socket.off("battle:run_result", onRunResult);
       socket.off("battle:progress", onProgress);
-      socket.off("battle:opponent_submitted", onOpponentSubmitted);
+      socket.off("battle:opponent_submitted", onRivalSubmitted);
+      socket.off("battle:opponent_ran", onRivalRan);
       socket.off("battle:error", onError);
     };
-  }, [socket, myId, opponent?.name]);
+  }, [socket, myId, rivalName]);
+
+  const changeLanguage = (l: LanguageId) => {
+    setLanguage(l);
+    setPreferredLanguage(l);
+  };
 
   const submit = () => {
     setSubmitting(true);
     socket.emit("battle:submit", { roomId: battle.roomId, language, code: code[language] });
   };
 
+  const run = () => {
+    setRunning(true);
+    setTab("input");
+    socket.emit("battle:run", { roomId: battle.roomId, language, code: code[language], input: customInput });
+  };
+
+  const forfeit = () => {
+    if (window.confirm("Give up this battle? Your rival wins.")) {
+      socket.emit("battle:forfeit", { roomId: battle.roomId });
+    }
+  };
+
   const lowTime = timeLeft !== null && timeLeft < 60_000;
+  const runStatus = runOutput
+    ? runOutput.compileError ? "Compile error"
+      : runOutput.timedOut ? "Too slow"
+      : runOutput.outputLimitExceeded ? "Too much output"
+      : runOutput.exitCode === 0 ? `OK · ${runOutput.durationMs} ms` : `Error · exit ${runOutput.exitCode}`
+    : null;
+  const runOk = runOutput?.exitCode === 0 && !runOutput.timedOut;
+  const failedStderr = lastResult?.results.find((r) => r.stderr)?.stderr;
 
   return (
-    <main className="flex h-screen flex-col">
+    <main className="flex min-h-screen flex-col bg-ground">
       {/* Top bar */}
-      <header className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-6 py-3">
-        <div className="font-semibold">
-          {me?.name} <span className="text-slate-500">vs</span> {opponent?.name}
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b-[3px] border-ink bg-white px-6 py-3">
+        <LogoMark />
+        <div className="flex flex-wrap items-center justify-center gap-5">
+          <MiniProgress name={me?.name ?? "You"} progress={myProgress} color="bg-green" />
+          <div
+            role="timer"
+            aria-label="Time left"
+            className={`rounded-2xl border-[3px] border-ink px-5 py-1.5 font-code text-[30px] font-semibold shadow-chunky-sm ${lowTime ? "cb-pulse bg-rival" : "bg-sun"}`}
+          >
+            {timeLeft === null ? "--:--" : formatTime(timeLeft)}
+          </div>
+          <MiniProgress name={rivalName} progress={rivalProgress} color="bg-rival" reverse />
         </div>
-        <div className={`font-mono text-2xl font-bold ${lowTime ? "animate-pulse text-red-400" : "text-slate-100"}`}>
-          {timeLeft === null ? "--:--" : formatTime(timeLeft)}
-        </div>
-        <div className="text-sm text-slate-400">⚔️ Code Battle</div>
+        <Button variant="white" size="sm" onClick={forfeit}>Forfeit</Button>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[380px_1fr]">
-        {/* Left: problem + progress */}
-        <aside className="space-y-6 overflow-y-auto border-r border-slate-800 p-6">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold">{battle.problem.title}</h2>
-              <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-xs uppercase text-emerald-300">
-                {battle.problem.difficulty}
-              </span>
+      <div className="flex flex-1 flex-wrap items-stretch gap-5 p-5">
+        {/* Left: problem and live feed */}
+        <aside className="cb-rise flex min-w-0 max-w-[400px] flex-[1_1_320px] flex-col gap-5">
+          <section className="rounded-3xl border-[3px] border-ink bg-white p-6 shadow-chunky">
+            <div className="flex items-start justify-between gap-3">
+              <h1 className="font-display text-3xl font-bold leading-tight">{battle.problem.title}</h1>
+              <span className="rounded-full border-2 border-ink bg-green px-2.5 py-0.5 text-[13px] font-extrabold capitalize">{battle.problem.difficulty}</span>
             </div>
-            <p className="mt-3 text-slate-300">{battle.problem.description}</p>
-          </div>
+            <p className="mt-3 text-[17px] leading-relaxed text-muted">{battle.problem.description}</p>
+            {battle.problem.examples.map((ex, i) => (
+              <div key={i} className="mt-4 flex gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-extrabold text-muted">Example input</div>
+                  <pre className="mt-1.5 whitespace-pre-wrap rounded-xl border-2 border-ink bg-ground px-3 py-2.5 font-code">{ex.input}</pre>
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-extrabold text-muted">Expected output</div>
+                  <pre className="mt-1.5 whitespace-pre-wrap rounded-xl border-2 border-ink bg-ground px-3 py-2.5 font-code">{ex.expectedOutput}</pre>
+                </div>
+              </div>
+            ))}
+          </section>
 
-          {battle.problem.examples.map((ex, i) => (
-            <div key={i} className="rounded-lg bg-slate-900 p-3 font-mono text-sm">
-              <div className="text-slate-500">Input</div>
-              <pre className="whitespace-pre-wrap">{ex.input}</pre>
-              <div className="mt-2 text-slate-500">Output</div>
-              <pre className="whitespace-pre-wrap">{ex.expectedOutput}</pre>
-            </div>
-          ))}
-
-          <div className="space-y-3">
-            <ProgressBar label={`You (${me?.name})`} progress={myProgress} />
-            <ProgressBar label={opponent?.name ?? "Opponent"} progress={oppProgress} />
-          </div>
-
-          <div>
-            <h3 className="mb-2 text-sm font-semibold text-slate-400">Live feed</h3>
-            <ul className="space-y-1 font-mono text-xs text-slate-400">
-              {feed.length === 0 && <li>Waiting for activity...</li>}
-              {feed.map((line, i) => (
-                <li key={i}>{line}</li>
+          <section aria-labelledby="feed" className="flex-1 rounded-3xl border-[3px] border-ink bg-white p-6 shadow-chunky">
+            <h2 id="feed" className="font-display text-[22px] font-semibold">Live feed</h2>
+            <ul className="mt-3.5 flex flex-col gap-2.5 text-[15px] font-bold" aria-live="polite">
+              {feed.length === 0 && <li className="text-muted">Quiet… too quiet.</li>}
+              {feed.map((f, i) => (
+                <li key={f.id} className={`${i === 0 ? "cb-rise" : ""} flex items-start gap-2.5 rounded-[14px] border-2 border-ink px-3 py-2.5 ${FEED_STYLE[f.tone]}`}>
+                  <span className={`${i === 0 ? "cb-pulse" : ""} mt-1.5 h-2.5 w-2.5 flex-none rounded-full border-2 border-ink ${DOT_STYLE[f.tone]}`} />
+                  {f.text}
+                </li>
               ))}
             </ul>
-          </div>
+          </section>
         </aside>
 
         {/* Right: editor */}
-        <section className="flex min-h-0 flex-col">
-          <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2">
-            <select
-              value={language}
-              onChange={(e) => setLanguage(e.target.value as LanguageId)}
-              className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm"
-            >
-              <option value="python">Python</option>
-              <option value="javascript">JavaScript</option>
-              <option value="java">Java</option>
-              <option value="cpp">C++</option>
-            </select>
-            <button
-              onClick={submit}
-              disabled={submitting}
-              className="rounded-lg bg-indigo-600 px-5 py-2 font-semibold hover:bg-indigo-500 disabled:opacity-50"
-            >
-              {submitting ? "Running..." : "Submit"}
-            </button>
+        <section aria-label="Code editor" className="cb-rise cb-d1 flex min-w-0 flex-[999_1_600px] flex-col overflow-hidden rounded-3xl border-[3px] border-ink bg-white shadow-chunky">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-ink px-4 py-3.5">
+            <div role="group" aria-label="Language" className="flex gap-1.5 rounded-[14px] border-2 border-ink bg-ground p-1">
+              {LANGUAGES.map((l) => (
+                <button key={l} type="button" aria-pressed={language === l} onClick={() => changeLanguage(l)}
+                  className={`rounded-[10px] border-2 px-3.5 py-2 font-extrabold ${language === l ? "border-ink bg-green" : "border-transparent hover:bg-green-tint"}`}>
+                  {LANGUAGE_LABELS[l]}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-2.5">
+              <Button variant="green" size="sm" onClick={run} disabled={running || submitting}>
+                {running ? "Running…" : "▶ Run"}
+              </Button>
+              <Button size="sm" onClick={submit} disabled={submitting}>
+                {submitting ? "Judging…" : "Submit"}
+              </Button>
+            </div>
           </div>
 
-          <div className="min-h-0 flex-1">
+          <div className="min-h-[320px] flex-1 bg-code">
             <Editor
               height="100%"
-              theme="vs-dark"
+              theme="codebattle"
+              beforeMount={defineTheme}
               language={language}
               value={code[language]}
               onChange={(value) => setCode((c) => ({ ...c, [language]: value ?? "" }))}
-              options={{ fontSize: 15, minimap: { enabled: false }, scrollBeyondLastLine: false }}
+              options={{ fontSize: 16, fontFamily: "var(--font-jetbrains)", minimap: { enabled: false }, scrollBeyondLastLine: false, padding: { top: 16 } }}
             />
           </div>
 
-          {lastResult && (
-            <div className="border-t border-slate-800 bg-slate-900 px-4 py-3 text-sm">
-              <div className="font-semibold">
-                {VERDICT_LABEL[lastResult.verdict]} — {lastResult.passed}/{lastResult.total} tests passed
-              </div>
-              {lastResult.results.find((r) => r.stderr)?.stderr && (
-                <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap text-xs text-red-300">
-                  {lastResult.results.find((r) => r.stderr)?.stderr}
-                </pre>
-              )}
+          <div className="border-t-[3px] border-ink p-4">
+            <div role="tablist" aria-label="Output panel" className="flex gap-2">
+              {[
+                { key: "input" as const, label: "Custom input" },
+                { key: "results" as const, label: "Test results" },
+              ].map((t) => (
+                <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
+                  className={`rounded-xl border-2 border-ink px-4 py-2 font-extrabold ${tab === t.key ? "bg-ink text-white" : "bg-white"}`}>
+                  {t.label}
+                </button>
+              ))}
             </div>
-          )}
+
+            {tab === "input" ? (
+              <div className="mt-3.5 flex flex-wrap gap-3.5">
+                <label className="min-w-0 flex-[1_1_260px]">
+                  <span className="text-[13px] font-extrabold text-muted">Your input</span>
+                  <textarea value={customInput} onChange={(e) => setCustomInput(e.target.value)} rows={3}
+                    className="mt-1.5 block w-full resize-y rounded-xl border-2 border-ink bg-ground px-3 py-2.5 font-code outline-none focus:bg-green-tint" />
+                </label>
+                <div className="min-w-0 flex-[1_1_260px]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[13px] font-extrabold text-muted">Output</span>
+                    {runStatus && (
+                      <span className={`cb-rise rounded-full border-2 border-ink px-2 text-xs font-extrabold ${runOk ? "bg-green" : "bg-rival"}`}>{runStatus}</span>
+                    )}
+                  </div>
+                  <pre className={`mt-1.5 max-h-36 min-h-[84px] overflow-auto whitespace-pre-wrap rounded-xl border-2 border-ink px-3 py-2.5 font-code ${runOk ? "bg-green-tint" : "bg-white"}`}>
+                    {running ? "Running in the sandbox…" : runOutput ? (runOutput.stdout || runOutput.stderr || "(no output)") : "Press Run to try your code on this input."}
+                  </pre>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-3.5">
+                {!lastResult ? (
+                  <p className="font-bold text-muted">Submit your code to see how it does on the tests.</p>
+                ) : (
+                  <>
+                    <p className="font-display text-lg font-semibold">
+                      {VERDICT_LABEL[lastResult.verdict]} — {lastResult.passed}/{lastResult.total} tests passed
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap gap-2 text-sm font-extrabold">
+                      {Array.from({ length: lastResult.total }, (_, i) => {
+                        const r = lastResult.results[i];
+                        const cls = !r ? "bg-white text-muted" : r.verdict === "passed" ? "bg-green" : "bg-rival";
+                        const label = !r ? "not run" : r.verdict === "passed" ? "passed" : VERDICT_LABEL[r.verdict].toLowerCase();
+                        return (
+                          <span key={i} className={`rounded-full border-2 border-ink px-3 py-1 ${cls}`}>
+                            Test {i + 1}: {label}
+                          </span>
+                        );
+                      })}
+                    </div>
+                    {failedStderr && (
+                      <pre className="mt-3 max-h-32 overflow-auto whitespace-pre-wrap rounded-xl border-2 border-ink bg-rival-tint px-3 py-2 font-code text-sm">{failedStderr}</pre>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </section>
       </div>
     </main>

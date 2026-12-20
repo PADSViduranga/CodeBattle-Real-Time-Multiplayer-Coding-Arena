@@ -85,3 +85,13 @@ export interface MatchHistoryItem {
   endReason: "solved" | "time_up" | "forfeit";
   endedAt: string;
 }
+
+export interface RunOutput {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  outputLimitExceeded: boolean;
+  compileError: boolean;
+  durationMs: number;
+}

@@ -8,6 +8,7 @@ import { submissionQueue, submissionEvents } from "../queue/submissionQueue";
 import { isLanguageId } from "../sandbox/languages";
 import { ratingChange } from "../rating/elo";
 import { toPublicProblem } from "./problems";
+import type { JudgeResult } from "../sandbox/judge";
 
 const BATTLE_DURATION_MS = 10 * 60 * 1000; // 10 minutes
 const TTL_SECONDS = 60 * 60;
@@ -208,7 +209,7 @@ export function registerBattle(io: Server, socket: Socket) {
           roomId,
           playerId: socket.id,
         });
-        const result = await job.waitUntilFinished(submissionEvents, 60_000);
+        const result = (await job.waitUntilFinished(submissionEvents, 60_000)) as JudgeResult;
 
         socket.emit("battle:result", result);
         io.to(roomId).emit("battle:progress", {
@@ -229,6 +230,57 @@ export function registerBattle(io: Server, socket: Socket) {
       }
     }
   );
+
+  // Run code on custom input: not judged; the opponent only sees that you ran something
+  socket.on(
+    "battle:run",
+    async (payload: { roomId?: string; language?: string; code?: string; input?: string } = {}) => {
+      const { roomId, language, code } = payload;
+      const input = typeof payload.input === "string" ? payload.input.slice(0, 10_000) : "";
+
+      if (!roomId || !language || typeof code !== "string" || !isLanguageId(language)) {
+        socket.emit("battle:error", { message: "Invalid run request" });
+        return;
+      }
+      const room = await redis.hgetall(roomKey(roomId));
+      if (room.status !== "in_progress" || (socket.id !== room.player1 && socket.id !== room.player2)) {
+        socket.emit("battle:error", { message: "You can only run code during your battle" });
+        return;
+      }
+
+      const lockKey = `running:${roomId}:${socket.id}`;
+      const gotLock = await redis.set(lockKey, "1", "EX", 20, "NX");
+      if (!gotLock) {
+        socket.emit("battle:error", { message: "Your previous run is still going" });
+        return;
+      }
+
+      try {
+        socket.to(roomId).emit("battle:opponent_ran", { playerId: socket.id });
+        const job = await submissionQueue.add("run", {
+          mode: "run", language, code, input, tests: [], roomId, playerId: socket.id,
+        });
+        const result = await job.waitUntilFinished(submissionEvents, 60_000);
+        socket.emit("battle:run_result", result);
+      } catch (err) {
+        console.error("battle:run failed:", err);
+        socket.emit("battle:error", { message: "Run failed, please try again" });
+      } finally {
+        await redis.del(lockKey);
+      }
+    }
+  );
+
+  // Give up on purpose
+  socket.on("battle:forfeit", async (payload: { roomId?: string } = {}) => {
+    const roomId = payload.roomId;
+    if (!roomId) return;
+    const room = await redis.hgetall(roomKey(roomId));
+    if (room.status !== "in_progress") return;
+    if (socket.id !== room.player1 && socket.id !== room.player2) return;
+    const opponentId = room.player1 === socket.id ? room.player2 : room.player1;
+    await endBattle(io, roomId, opponentId ?? null, "forfeit");
+  });
 
   // Leaving mid-battle = forfeit
   socket.on("disconnect", async () => {
