@@ -1,0 +1,68 @@
+import { Router } from "express";
+import { asc, desc, eq, or, sql } from "drizzle-orm";
+import { db } from "../db";
+import { matches, problems, users } from "../db/schema";
+import { requireAuth } from "../auth/routes";
+import type { AuthUser } from "../auth/jwt";
+
+export const statsRouter = Router();
+
+// Top 20 players by rating
+statsRouter.get("/leaderboard", async (_req, res) => {
+  const gamesPlayed = sql<number>`(
+    select count(*) from ${matches}
+    where ${matches.player1Id} = ${users.id} or ${matches.player2Id} = ${users.id}
+  )`.mapWith(Number);
+  const wins = sql<number>`(
+    select count(*) from ${matches} where ${matches.winnerId} = ${users.id}
+  )`.mapWith(Number);
+
+  const rows = await db
+    .select({ username: users.username, rating: users.rating, gamesPlayed, wins })
+    .from(users)
+    .orderBy(desc(users.rating), asc(users.createdAt))
+    .limit(20);
+
+  res.json({ leaderboard: rows.map((row, i) => ({ rank: i + 1, ...row })) });
+});
+
+// The logged-in user's last 20 matches
+statsRouter.get("/matches/me", requireAuth, async (_req, res) => {
+  const me = res.locals.user as AuthUser;
+
+  const rows = await db
+    .select({
+      id: matches.id,
+      problemTitle: problems.title,
+      player1Id: matches.player1Id,
+      player1Name: matches.player1Name,
+      player2Name: matches.player2Name,
+      player1RatingChange: matches.player1RatingChange,
+      player2RatingChange: matches.player2RatingChange,
+      winnerId: matches.winnerId,
+      endReason: matches.endReason,
+      endedAt: matches.endedAt,
+    })
+    .from(matches)
+    .innerJoin(problems, eq(matches.problemId, problems.id))
+    .where(or(eq(matches.player1Id, me.id), eq(matches.player2Id, me.id)))
+    .orderBy(desc(matches.endedAt))
+    .limit(20);
+
+  const history = rows.map((m) => {
+    const iAmPlayer1 = m.player1Id === me.id;
+    const result =
+      m.winnerId === me.id ? "win" : m.endReason === "time_up" ? "draw" : "loss";
+    return {
+      id: m.id,
+      problem: m.problemTitle,
+      opponent: iAmPlayer1 ? m.player2Name : m.player1Name,
+      result,
+      ratingChange: iAmPlayer1 ? m.player1RatingChange : m.player2RatingChange,
+      endReason: m.endReason,
+      endedAt: m.endedAt,
+    };
+  });
+
+  res.json({ matches: history });
+});

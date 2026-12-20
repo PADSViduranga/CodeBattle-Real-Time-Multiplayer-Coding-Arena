@@ -1,8 +1,13 @@
 import type { Server, Socket } from "socket.io";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { redis } from "../lib/redis";
+import { db } from "../db";
+import { matches, users } from "../db/schema";
+import { getProblemById, getRandomProblem } from "../db/problemsRepo";
 import { submissionQueue, submissionEvents } from "../queue/submissionQueue";
 import { isLanguageId } from "../sandbox/languages";
-import { getProblem, getRandomProblem, toPublicProblem } from "./problems";
+import { ratingChange } from "../rating/elo";
+import { toPublicProblem } from "./problems";
 
 const BATTLE_DURATION_MS = 10 * 60 * 1000; // 10 minutes
 const TTL_SECONDS = 60 * 60;
@@ -19,7 +24,13 @@ export interface BattlePlayer {
 type EndReason = "solved" | "time_up" | "forfeit";
 
 export async function startBattle(io: Server, roomId: string, players: BattlePlayer[]) {
-  const problem = getRandomProblem();
+  const problem = await getRandomProblem();
+  if (!problem) {
+    io.to(roomId).emit("battle:error", { message: "No problems available. Run npm run db:seed." });
+    io.in(roomId).socketsLeave(roomId);
+    return;
+  }
+
   const startedAt = Date.now();
   const endsAt = startedAt + BATTLE_DURATION_MS;
 
@@ -47,6 +58,78 @@ export async function startBattle(io: Server, roomId: string, players: BattlePla
   console.log(`🏁 Battle started in room ${roomId.slice(0, 8)}: "${problem.title}"`);
 }
 
+// Saves the match and (if both players have accounts) updates ELO ratings,
+// all in ONE transaction. Returns rating changes keyed by socket id.
+async function recordMatch(
+  roomId: string,
+  room: Record<string, string>,
+  winnerSocketId: string | null,
+  reason: EndReason
+): Promise<Record<string, number>> {
+  const p1User = room.player1UserId || null;
+  const p2User = room.player2UserId || null;
+  const p1Won = winnerSocketId !== null && winnerSocketId === room.player1;
+  const p2Won = winnerSocketId !== null && winnerSocketId === room.player2;
+  const rated = p1User !== null && p2User !== null && p1User !== p2User;
+  const changes: Record<string, number> = {};
+
+  try {
+    await db.transaction(async (tx) => {
+      let p1Change: number | null = null;
+      let p2Change: number | null = null;
+
+      if (rated) {
+        // Lock both rows (always in the same order to avoid deadlocks), so two
+        // battles finishing at once can't overwrite each other's rating updates.
+        const rows = await tx
+          .select({ id: users.id, rating: users.rating })
+          .from(users)
+          .where(inArray(users.id, [p1User, p2User]))
+          .orderBy(asc(users.id))
+          .for("update");
+
+        const r1 = rows.find((r) => r.id === p1User);
+        const r2 = rows.find((r) => r.id === p2User);
+
+        if (r1 && r2) {
+          const p1Score = p1Won ? 1 : p2Won ? 0 : 0.5;
+          p1Change = ratingChange(r1.rating, r2.rating, p1Score);
+          p2Change = ratingChange(r2.rating, r1.rating, 1 - p1Score);
+
+          await tx.update(users).set({ rating: sql`${users.rating} + ${p1Change}` }).where(eq(users.id, r1.id));
+          await tx.update(users).set({ rating: sql`${users.rating} + ${p2Change}` }).where(eq(users.id, r2.id));
+        }
+      }
+
+      await tx
+        .insert(matches)
+        .values({
+          id: roomId,
+          problemId: room.problemId,
+          player1Id: p1User,
+          player2Id: p2User,
+          player1Name: room.player1Name || "Player 1",
+          player2Name: room.player2Name || "Player 2",
+          winnerId: p1Won ? p1User : p2Won ? p2User : null,
+          winnerName: p1Won ? room.player1Name : p2Won ? room.player2Name : null,
+          endReason: reason,
+          player1RatingChange: p1Change,
+          player2RatingChange: p2Change,
+          startedAt: new Date(Number(room.startedAt)),
+        })
+        .onConflictDoNothing();
+
+      if (p1Change !== null) changes[room.player1] = p1Change;
+      if (p2Change !== null) changes[room.player2] = p2Change;
+    });
+  } catch (err) {
+    // A database problem should never crash a live battle
+    console.error("Failed to record match:", err);
+  }
+
+  return changes;
+}
+
 async function endBattle(io: Server, roomId: string, winnerId: string | null, reason: EndReason) {
   // HSETNX is atomic: only the FIRST caller can set "winner",
   // so a battle can never have two winners or end twice.
@@ -67,7 +150,9 @@ async function endBattle(io: Server, roomId: string, winnerId: string | null, re
     if (id) await redis.del(playerRoomKey(id));
   }
 
-  io.to(roomId).emit("battle:end", { roomId, winnerId, reason });
+  const ratingChanges = await recordMatch(roomId, room, winnerId, reason);
+
+  io.to(roomId).emit("battle:end", { roomId, winnerId, reason, ratingChanges });
   io.in(roomId).socketsLeave(roomId);
   console.log(`🏆 Battle ${roomId.slice(0, 8)} ended: ${reason}, winner ${winnerId ?? "none"}`);
   return true;
@@ -98,7 +183,7 @@ export function registerBattle(io: Server, socket: Socket) {
         return;
       }
 
-      const problem = getProblem(room.problemId);
+      const problem = await getProblemById(room.problemId);
       if (!problem) {
         socket.emit("battle:error", { message: "Problem not found" });
         return;
@@ -125,7 +210,6 @@ export function registerBattle(io: Server, socket: Socket) {
         });
         const result = await job.waitUntilFinished(submissionEvents, 60_000);
 
-        // Full details only to the submitter; just the score to the room
         socket.emit("battle:result", result);
         io.to(roomId).emit("battle:progress", {
           playerId: socket.id,
