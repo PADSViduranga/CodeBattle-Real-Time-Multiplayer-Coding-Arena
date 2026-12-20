@@ -1,16 +1,31 @@
 "use client";
 
 import { useState } from "react";
+import type { User } from "@/lib/types";
+import { AuthForm } from "./AuthForm";
 
 interface LobbyProps {
   connected: boolean;
   queued: boolean;
-  onFindMatch: (name: string) => void;
+  user: User | null;
+  onFindMatch: (guestName: string) => void;
   onCancel: () => void;
+  onAuth: (mode: "login" | "register", username: string, password: string) => Promise<void>;
+  onLogout: () => void;
 }
 
-export function Lobby({ connected, queued, onFindMatch, onCancel }: LobbyProps) {
-  const [name, setName] = useState("");
+export function Lobby({ connected, queued, user, onFindMatch, onCancel, onAuth, onLogout }: LobbyProps) {
+  const [guestName, setGuestName] = useState("");
+
+  const findButton = (label: string) => (
+    <button
+      onClick={() => onFindMatch(guestName)}
+      disabled={!connected}
+      className="w-full rounded-lg bg-indigo-600 px-4 py-3 font-semibold hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
+    >
+      {label}
+    </button>
+  );
 
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
@@ -20,23 +35,10 @@ export function Lobby({ connected, queued, onFindMatch, onCancel }: LobbyProps) 
           Real-time 1v1 coding duels. First to pass every test wins.
         </p>
 
-        <div className="mt-6 flex items-center gap-2 text-sm text-slate-300">
+        <div className="mt-4 flex items-center gap-2 text-sm text-slate-300">
           <span className={`h-2.5 w-2.5 rounded-full ${connected ? "bg-emerald-400" : "bg-red-500"}`} />
           {connected ? "Connected to server" : "Connecting to server..."}
         </div>
-
-        <label className="mt-6 block text-sm text-slate-400" htmlFor="name">
-          Your name
-        </label>
-        <input
-          id="name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={20}
-          disabled={queued}
-          placeholder="e.g. Sachi"
-          className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 outline-none focus:border-indigo-500 disabled:opacity-50"
-        />
 
         {queued ? (
           <div className="mt-6 space-y-3">
@@ -50,14 +52,45 @@ export function Lobby({ connected, queued, onFindMatch, onCancel }: LobbyProps) 
               Cancel
             </button>
           </div>
+        ) : user ? (
+          <div className="mt-6 space-y-4">
+            <div className="flex items-center justify-between rounded-lg bg-slate-950 px-4 py-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 font-bold uppercase">
+                  {user.username[0]}
+                </div>
+                <div>
+                  <div className="font-semibold">{user.username}</div>
+                  <div className="text-sm text-slate-400">⭐ Rating {user.rating}</div>
+                </div>
+              </div>
+              <button onClick={onLogout} className="text-sm text-slate-400 hover:text-slate-200">
+                Log out
+              </button>
+            </div>
+            {findButton("Find match")}
+          </div>
         ) : (
-          <button
-            onClick={() => onFindMatch(name)}
-            disabled={!connected}
-            className="mt-6 w-full rounded-lg bg-indigo-600 px-4 py-3 font-semibold hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Find match
-          </button>
+          <div className="mt-6 space-y-5">
+            <AuthForm onAuth={onAuth} />
+
+            <div className="flex items-center gap-3 text-xs uppercase text-slate-500">
+              <div className="h-px flex-1 bg-slate-800" />
+              or play as a guest
+              <div className="h-px flex-1 bg-slate-800" />
+            </div>
+
+            <div className="space-y-3">
+              <input
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+                maxLength={20}
+                placeholder="Guest name (optional)"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 outline-none focus:border-indigo-500"
+              />
+              {findButton("Play as guest")}
+            </div>
+          </div>
         )}
       </div>
     </main>

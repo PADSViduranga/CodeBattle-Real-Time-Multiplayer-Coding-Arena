@@ -59,3 +59,9 @@ export interface BattleEnd {
   winnerId: string | null;
   reason: "solved" | "time_up" | "forfeit";
 }
+
+export interface User {
+  id: string;
+  username: string;
+  rating: number;
+}
