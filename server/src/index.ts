@@ -9,6 +9,7 @@ import { registerBattle } from "./battle/battle";
 import { startSubmissionWorker } from "./queue/worker";
 import { authRouter } from "./auth/routes";
 import { verifyToken } from "./auth/jwt";
+import { statsRouter } from "./stats/routes";
 
 // HTTP API (Express)
 const app = express();
@@ -21,6 +22,7 @@ app.get("/health", async (_req, res) => {
 });
 
 app.use("/api/auth", authRouter);
+app.use("/api", statsRouter);
 
 const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   console.error("Unhandled error:", err);
