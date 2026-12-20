@@ -17,19 +17,3 @@ export async function getProblemById(id: string): Promise<ProblemRow | undefined
 export async function getRandomProblems(count: number): Promise<ProblemRow[]> {
   return db.select().from(problems).orderBy(sql`random()`).limit(count);
 }
-
-export async function getRandomProblems(count: number): Promise<ProblemRow[]> {
-  return db.select().from(problems).orderBy(sql`random()`).limit(count);
-}
-
-export async function getRandomProblems(count: number): Promise<ProblemRow[]> {
-  return db.select().from(problems).orderBy(sql`random()`).limit(count);
-}
-
-export async function getRandomProblems(count: number): Promise<ProblemRow[]> {
-  return db.select().from(problems).orderBy(sql`random()`).limit(count);
-}
-
-export async function getRandomProblems(count: number): Promise<ProblemRow[]> {
-  return db.select().from(problems).orderBy(sql`random()`).limit(count);
-}
