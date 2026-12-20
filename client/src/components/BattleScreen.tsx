@@ -1,14 +1,14 @@
 "use client";
 
 import Editor, { type BeforeMount } from "@monaco-editor/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
 import { LogoMark } from "@/components/ui/Logo";
 import { Button } from "@/components/ui/Button";
 import { SoundToggle } from "@/components/ui/SoundToggle";
 import { sfx } from "@/lib/sound";
 import { LANGUAGES, LANGUAGE_LABELS, setPreferredLanguage } from "@/lib/prefs";
-import type { BattleStart, JudgeResult, LanguageId, Progress, RunOutput } from "@/lib/types";
+import type { BattleStart, JudgeResult, LanguageId, Progress, RoundEnd, RoundInfo, RoundSolved, RunOutput } from "@/lib/types";
 
 const VERDICT_LABEL: Record<string, string> = {
   passed: "Passed",
@@ -70,19 +70,25 @@ const DOT_STYLE = { me: "bg-green", rival: "bg-rival", info: "bg-sun" };
 
 interface BattleScreenProps {
   battle: BattleStart;
+  round: RoundInfo;
+  scores: Record<string, number>;
+  roundEnd: RoundEnd | null;
   myId: string;
   socket: Socket;
   initialLanguage: LanguageId;
 }
 
-export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleScreenProps) {
+export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, initialLanguage }: BattleScreenProps) {
   const me = battle.players.find((p) => p.id === myId);
   const rival = battle.players.find((p) => p.id !== myId);
   const rivalName = rival?.name ?? "Rival";
+  const isMarathon = battle.totalRounds > 1;
+  const myScore = scores[myId] ?? 0;
+  const rivalScore = rival ? scores[rival.id] ?? 0 : 0;
 
   const [language, setLanguage] = useState<LanguageId>(initialLanguage);
-  const [code, setCode] = useState<Record<LanguageId, string>>(battle.problem.starterCode);
-  const [customInput, setCustomInput] = useState(battle.problem.examples[0]?.input ?? "");
+  const [code, setCode] = useState<Record<LanguageId, string>>(round.problem.starterCode);
+  const [customInput, setCustomInput] = useState(round.problem.examples[0]?.input ?? "");
   const [tab, setTab] = useState<"input" | "results">("input");
   const [submitting, setSubmitting] = useState(false);
   const [running, setRunning] = useState(false);
@@ -92,13 +98,39 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
   const [rivalProgress, setRivalProgress] = useState<Progress | null>(null);
   const [feed, setFeed] = useState<FeedItem[]>([]);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
+  const [wrongCount, setWrongCount] = useState(0);
+  const [solvedPoints, setSolvedPoints] = useState<number | null>(null);
+  const roundRef = useRef(round.index);
+
+  // New round: fresh problem, fresh editor and panels
+  useEffect(() => {
+    roundRef.current = round.index;
+    setCode(round.problem.starterCode);
+    setCustomInput(round.problem.examples[0]?.input ?? "");
+    setRunOutput(null);
+    setLastResult(null);
+    setMyProgress(null);
+    setRivalProgress(null);
+    setSubmitting(false);
+    setRunning(false);
+    setWrongCount(0);
+    setSolvedPoints(null);
+    setTab("input");
+  }, [round.index, round.problem]);
 
   useEffect(() => {
-    const tick = () => setTimeLeft(Math.max(0, battle.endsAt - Date.now()));
+    const tick = () => setTimeLeft(Math.max(0, round.endsAt - Date.now()));
     tick();
     const id = setInterval(tick, 250);
     return () => clearInterval(id);
-  }, [battle.endsAt]);
+  }, [round.endsAt]);
+
+  // Round-end sound only when nobody scored (solves already played their own sound)
+  useEffect(() => {
+    if (!roundEnd || roundEnd.isLast) return;
+    const earned = Object.values(roundEnd.roundPoints ?? {}).reduce((a, b) => a + b, 0);
+    if (earned === 0) sfx("fail");
+  }, [roundEnd]);
 
   useEffect(() => {
     const addFeed = (text: string, tone: FeedItem["tone"]) =>
@@ -108,8 +140,11 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
     const onResult = (r: JudgeResult) => {
       setSubmitting(false);
       setLastResult(r);
-      if (r.passed < r.total) sfx("fail");
       setTab("results");
+      if (r.passed < r.total) {
+        sfx("fail");
+        setWrongCount((w) => w + 1);
+      }
     };
     const onRunResult = (r: RunOutput) => {
       setRunning(false);
@@ -118,13 +153,24 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
       addFeed(`You ran custom input (${r.durationMs} ms)`, "me");
     };
     const onProgress = (p: Progress) => {
+      if (p.round !== undefined && p.round !== roundRef.current) return; // old round
       if (p.playerId === myId) {
         setMyProgress(p);
         addFeed(`You: ${p.passed}/${p.total} — ${VERDICT_LABEL[p.verdict]}`, "me");
       } else {
         setRivalProgress(p);
-        sfx("rival");
         addFeed(`${rivalName} passed ${p.passed}/${p.total} tests`, "rival");
+      }
+    };
+    const onRoundSolved = (r: RoundSolved) => {
+      if (r.index !== roundRef.current) return;
+      if (r.playerId === myId) {
+        setSolvedPoints(r.points);
+        sfx("pass");
+        addFeed(`You solved it! +${r.points} points`, "me");
+      } else {
+        sfx("rival");
+        addFeed(`${rivalName} solved it! +${r.points} points`, "rival");
       }
     };
     const onRivalSubmitted = () => addFeed(`${rivalName} submitted code!`, "rival");
@@ -139,6 +185,7 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
     socket.on("battle:result", onResult);
     socket.on("battle:run_result", onRunResult);
     socket.on("battle:progress", onProgress);
+    socket.on("battle:round_solved", onRoundSolved);
     socket.on("battle:opponent_submitted", onRivalSubmitted);
     socket.on("battle:opponent_ran", onRivalRan);
     socket.on("battle:error", onError);
@@ -147,6 +194,7 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
       socket.off("battle:result", onResult);
       socket.off("battle:run_result", onRunResult);
       socket.off("battle:progress", onProgress);
+      socket.off("battle:round_solved", onRoundSolved);
       socket.off("battle:opponent_submitted", onRivalSubmitted);
       socket.off("battle:opponent_ran", onRivalRan);
       socket.off("battle:error", onError);
@@ -177,7 +225,10 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
     }
   };
 
-  const lowTime = timeLeft !== null && timeLeft < 60_000;
+  // Same formula as the server: 100 → 10 over the round, -5 per wrong submit
+  const worth = timeLeft === null ? null
+    : Math.max(10, Math.round(10 + 90 * Math.min(1, timeLeft / battle.roundMs)) - 5 * wrongCount);
+  const lowTime = timeLeft !== null && timeLeft < (isMarathon ? 20_000 : 60_000);
   const runStatus = runOutput
     ? runOutput.compileError ? "Compile error"
       : runOutput.timedOut ? "Too slow"
@@ -186,6 +237,20 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
     : null;
   const runOk = runOutput?.exitCode === 0 && !runOutput.timedOut;
   const failedStderr = lastResult?.results.find((r) => r.stderr)?.stderr;
+  const roundOver = roundEnd !== null && roundEnd.index === round.index;
+  const locked = roundOver || solvedPoints !== null;
+
+  const myRoundPts = roundEnd?.roundPoints?.[myId] ?? 0;
+  const rivalRoundPts = rival ? roundEnd?.roundPoints?.[rival.id] ?? 0 : 0;
+  const overlay = roundOver && roundEnd
+    ? roundEnd.winnerId === myId
+      ? { title: "You won this round!", bg: "bg-green" }
+      : roundEnd.winnerId
+        ? { title: `${rivalName} took this round`, bg: "bg-rival" }
+        : myRoundPts + rivalRoundPts > 0
+          ? { title: "Dead even!", bg: "bg-sun" }
+          : { title: "Time's up! Nobody solved it", bg: "bg-sun" }
+    : null;
 
   return (
     <main className="flex min-h-screen flex-col bg-ground">
@@ -194,12 +259,21 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
         <LogoMark />
         <div className="flex flex-wrap items-center justify-center gap-5">
           <MiniProgress name={me?.name ?? "You"} progress={myProgress} color="bg-green" />
-          <div
-            role="timer"
-            aria-label="Time left"
-            className={`rounded-2xl border-[3px] border-ink px-5 py-1.5 font-code text-[30px] font-semibold shadow-chunky-sm ${lowTime ? "cb-pulse bg-rival" : "bg-sun"}`}
-          >
-            {timeLeft === null ? "--:--" : formatTime(timeLeft)}
+          <div className="flex flex-col items-center gap-1">
+            <div className="flex items-center gap-2 text-sm font-extrabold">
+              {isMarathon && <span className="rounded-full border-2 border-ink bg-white px-2.5">Round {round.index + 1}/{battle.totalRounds}</span>}
+              <span className="font-display text-lg">{myScore} – {rivalScore} pts</span>
+            </div>
+            <div
+              role="timer"
+              aria-label="Time left"
+              className={`rounded-2xl border-[3px] border-ink px-5 py-1.5 font-code text-[30px] font-semibold shadow-chunky-sm ${lowTime ? "cb-pulse bg-rival" : "bg-sun"}`}
+            >
+              {timeLeft === null ? "--:--" : formatTime(timeLeft)}
+            </div>
+            <span className={`rounded-full border-2 border-ink px-2.5 text-xs font-extrabold ${solvedPoints !== null ? "bg-green" : "bg-white"}`}>
+              {solvedPoints !== null ? `Solved · +${solvedPoints} pts` : worth !== null ? `Solve now: ${worth} pts` : ""}
+            </span>
           </div>
           <MiniProgress name={rivalName} progress={rivalProgress} color="bg-rival" reverse />
         </div>
@@ -211,14 +285,19 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
 
       <div className="flex flex-1 flex-wrap items-stretch gap-5 p-5">
         {/* Left: problem and live feed */}
-        <aside className="cb-rise flex min-w-0 max-w-[400px] flex-[1_1_320px] flex-col gap-5">
+        <aside key={round.index} className="cb-rise flex min-w-0 max-w-[400px] flex-[1_1_320px] flex-col gap-5">
           <section className="rounded-3xl border-[3px] border-ink bg-white p-6 shadow-chunky">
+            {isMarathon && (
+              <div className="mb-2 text-sm font-extrabold uppercase tracking-wider text-muted">
+                Question {round.index + 1} of {battle.totalRounds}
+              </div>
+            )}
             <div className="flex items-start justify-between gap-3">
-              <h1 className="font-display text-3xl font-bold leading-tight">{battle.problem.title}</h1>
-              <span className="rounded-full border-2 border-ink bg-green px-2.5 py-0.5 text-[13px] font-extrabold capitalize">{battle.problem.difficulty}</span>
+              <h1 className="font-display text-3xl font-bold leading-tight">{round.problem.title}</h1>
+              <span className="rounded-full border-2 border-ink bg-green px-2.5 py-0.5 text-[13px] font-extrabold capitalize">{round.problem.difficulty}</span>
             </div>
-            <p className="mt-3 text-[17px] leading-relaxed text-muted">{battle.problem.description}</p>
-            {battle.problem.examples.map((ex, i) => (
+            <p className="mt-3 text-[17px] leading-relaxed text-muted">{round.problem.description}</p>
+            {round.problem.examples.map((ex, i) => (
               <div key={i} className="mt-4 flex gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="text-[13px] font-extrabold text-muted">Example input</div>
@@ -226,7 +305,7 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-[13px] font-extrabold text-muted">Expected output</div>
-                  <pre className="mt-1.5 whitespace-pre-wrap rounded-xl border-2 border-ink bg-ground px-3 py-2.5 font-code">{ex.expectedOutput}</pre>
+                  <pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap rounded-xl border-2 border-ink bg-ground px-3 py-2.5 font-code">{ex.expectedOutput}</pre>
                 </div>
               </div>
             ))}
@@ -258,11 +337,11 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
               ))}
             </div>
             <div className="flex gap-2.5">
-              <Button variant="green" size="sm" onClick={run} disabled={running || submitting}>
+              <Button variant="green" size="sm" onClick={run} disabled={running || submitting || locked}>
                 {running ? "Running…" : "▶ Run"}
               </Button>
-              <Button size="sm" onClick={submit} disabled={submitting}>
-                {submitting ? "Judging…" : "Submit"}
+              <Button size="sm" onClick={submit} disabled={submitting || locked}>
+                {solvedPoints !== null ? "Solved ✓" : submitting ? "Judging…" : "Submit"}
               </Button>
             </div>
           </div>
@@ -342,6 +421,19 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
           </div>
         </section>
       </div>
+
+      {/* Round result popup (the last round goes straight to the result screen) */}
+      {overlay && roundEnd && !roundEnd.isLast && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-6">
+          <div role="status" className={`cb-rise w-full max-w-[520px] rounded-[32px] border-4 border-ink p-10 text-center shadow-chunky-lg ${overlay.bg}`}>
+            <div className="text-sm font-extrabold uppercase tracking-widest">Round {roundEnd.index + 1} of {battle.totalRounds}</div>
+            <h2 className="mt-2 font-display text-[44px] font-bold leading-tight">{overlay.title}</h2>
+            <p className="mt-3 text-lg font-extrabold">You +{myRoundPts} · {rivalName} +{rivalRoundPts}</p>
+            <p className="mt-1 font-display text-3xl font-bold">{myScore} – {rivalScore} pts</p>
+            <p className="cb-pulse mt-4 font-extrabold">Next question coming up…</p>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

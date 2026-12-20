@@ -30,14 +30,14 @@ async function main() {
   bob.emit("queue:join", { name: "Bob" });
 
   const battle = await started;
-  console.log(`⚔️  Battle started: "${battle.problem.title}" (room ${battle.roomId.slice(0, 8)})\n`);
+  console.log(`⚔️  Battle started: "${battle.round.problem.title}" (room ${battle.roomId.slice(0, 8)})\n`);
 
   alice.emit("battle:submit", { roomId: battle.roomId, language: "python", code: "print('nope')" });
   await wait(2000);
   bob.emit("battle:submit", {
     roomId: battle.roomId,
     language: "python",
-    code: SOLUTIONS[battle.problem.id],
+    code: SOLUTIONS[battle.round.problem.id],
   });
 
   const end = await ended;

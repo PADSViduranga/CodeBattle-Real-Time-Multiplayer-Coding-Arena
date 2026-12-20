@@ -43,8 +43,8 @@ async function main() {
   b.emit("queue:join", {});
 
   const battle = await started;
-  console.log(`⚔️  "${battle.problem.title}" — test_bob will solve it`);
-  b.emit("battle:submit", { roomId: battle.roomId, language: "python", code: SOLUTIONS[battle.problem.id] });
+  console.log(`⚔️  "${battle.round.problem.title}" — test_bob will solve it`);
+  b.emit("battle:submit", { roomId: battle.roomId, language: "python", code: SOLUTIONS[battle.round.problem.id] });
 
   const end = await ended;
   console.log(`🏆 Rating changes: test_alice ${end.ratingChanges[a.id!]} | test_bob +${end.ratingChanges[b.id!]}`);

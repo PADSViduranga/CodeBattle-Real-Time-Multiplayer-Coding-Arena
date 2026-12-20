@@ -37,6 +37,9 @@ export const matches = pgTable("matches", {
   winnerId: uuid("winner_id").references(() => users.id),
   winnerName: varchar("winner_name", { length: 20 }),
   endReason: varchar("end_reason", { length: 16 }).notNull(),
+  mode: varchar("mode", { length: 16 }).notNull().default("quick"),
+  player1Score: integer("player1_score"),
+  player2Score: integer("player2_score"),
   player1RatingChange: integer("player1_rating_change"), // null = unrated
   player2RatingChange: integer("player2_rating_change"),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull(),

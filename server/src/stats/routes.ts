@@ -42,6 +42,9 @@ statsRouter.get("/matches/me", requireAuth, async (_req, res) => {
       player2RatingChange: matches.player2RatingChange,
       winnerId: matches.winnerId,
       endReason: matches.endReason,
+      mode: matches.mode,
+      player1Score: matches.player1Score,
+      player2Score: matches.player2Score,
       endedAt: matches.endedAt,
     })
     .from(matches)
@@ -61,6 +64,9 @@ statsRouter.get("/matches/me", requireAuth, async (_req, res) => {
       result,
       ratingChange: iAmPlayer1 ? m.player1RatingChange : m.player2RatingChange,
       endReason: m.endReason,
+      mode: m.mode,
+      myScore: iAmPlayer1 ? m.player1Score : m.player2Score,
+      rivalScore: iAmPlayer1 ? m.player2Score : m.player1Score,
       endedAt: m.endedAt,
     };
   });

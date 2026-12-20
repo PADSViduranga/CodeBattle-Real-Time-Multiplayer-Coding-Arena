@@ -15,7 +15,7 @@ const RESULT_STYLE = {
   draw: { row: "bg-sun-tint", badge: "bg-sun" },
 };
 
-const REASON = { solved: "solved", time_up: "time up", forfeit: "forfeit" };
+const REASON = { solved: "solved", time_up: "time up", forfeit: "forfeit", rounds: "all rounds played" };
 
 export default function HistoryPage() {
   const [user, setUser] = useState<User | null | undefined>(undefined); // undefined = still loading
@@ -83,7 +83,7 @@ export default function HistoryPage() {
                   <div className="flex items-center gap-4">
                     <span className={`rounded-lg border-2 border-ink px-2.5 py-0.5 text-[13px] font-extrabold uppercase ${style.badge}`}>{m.result}</span>
                     <div>
-                      <div className="text-[17px] font-extrabold">vs {m.opponent}<span className="ml-2 text-[15px] font-bold text-muted">· {m.problem}</span></div>
+                      <div className="text-[17px] font-extrabold">vs {m.opponent}<span className="ml-2 text-[15px] font-bold text-muted">· {m.mode === "marathon" ? `Marathon ${m.myScore ?? 0}–${m.rivalScore ?? 0} pts` : m.problem}</span></div>
                       <div className="text-[13px] font-semibold text-muted">{new Date(m.endedAt).toLocaleString()} · {REASON[m.endReason]}</div>
                     </div>
                   </div>

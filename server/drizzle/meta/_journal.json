@@ -29,6 +29,13 @@
       "when": 1797783621340,
       "tag": "0003_password_reset",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797786744049,
+      "tag": "0004_battle_modes",
+      "breakpoints": true
     }
   ]
 }
