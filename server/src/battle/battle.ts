@@ -1,8 +1,11 @@
 import type { Server, Socket } from "socket.io";
 import { redis } from "../lib/redis";
+import { db } from "../db";
+import { matches } from "../db/schema";
+import { getProblemById, getRandomProblem } from "../db/problemsRepo";
 import { submissionQueue, submissionEvents } from "../queue/submissionQueue";
 import { isLanguageId } from "../sandbox/languages";
-import { getProblem, getRandomProblem, toPublicProblem } from "./problems";
+import { toPublicProblem } from "./problems";
 
 const BATTLE_DURATION_MS = 10 * 60 * 1000; // 10 minutes
 const TTL_SECONDS = 60 * 60;
@@ -19,7 +22,13 @@ export interface BattlePlayer {
 type EndReason = "solved" | "time_up" | "forfeit";
 
 export async function startBattle(io: Server, roomId: string, players: BattlePlayer[]) {
-  const problem = getRandomProblem();
+  const problem = await getRandomProblem();
+  if (!problem) {
+    io.to(roomId).emit("battle:error", { message: "No problems available. Run npm run db:seed." });
+    io.in(roomId).socketsLeave(roomId);
+    return;
+  }
+
   const startedAt = Date.now();
   const endsAt = startedAt + BATTLE_DURATION_MS;
 
@@ -47,6 +56,37 @@ export async function startBattle(io: Server, roomId: string, players: BattlePla
   console.log(`🏁 Battle started in room ${roomId.slice(0, 8)}: "${problem.title}"`);
 }
 
+async function saveMatch(
+  roomId: string,
+  room: Record<string, string>,
+  winnerSocketId: string | null,
+  reason: EndReason
+) {
+  const p1Won = winnerSocketId !== null && winnerSocketId === room.player1;
+  const p2Won = winnerSocketId !== null && winnerSocketId === room.player2;
+
+  try {
+    await db
+      .insert(matches)
+      .values({
+        id: roomId,
+        problemId: room.problemId,
+        player1Id: room.player1UserId || null,
+        player2Id: room.player2UserId || null,
+        player1Name: room.player1Name || "Player 1",
+        player2Name: room.player2Name || "Player 2",
+        winnerId: p1Won ? room.player1UserId || null : p2Won ? room.player2UserId || null : null,
+        winnerName: p1Won ? room.player1Name : p2Won ? room.player2Name : null,
+        endReason: reason,
+        startedAt: new Date(Number(room.startedAt)),
+      })
+      .onConflictDoNothing();
+  } catch (err) {
+    // A database problem should never crash a live battle
+    console.error("Failed to save match:", err);
+  }
+}
+
 async function endBattle(io: Server, roomId: string, winnerId: string | null, reason: EndReason) {
   // HSETNX is atomic: only the FIRST caller can set "winner",
   // so a battle can never have two winners or end twice.
@@ -70,6 +110,8 @@ async function endBattle(io: Server, roomId: string, winnerId: string | null, re
   io.to(roomId).emit("battle:end", { roomId, winnerId, reason });
   io.in(roomId).socketsLeave(roomId);
   console.log(`🏆 Battle ${roomId.slice(0, 8)} ended: ${reason}, winner ${winnerId ?? "none"}`);
+
+  await saveMatch(roomId, room, winnerId, reason);
   return true;
 }
 
@@ -98,7 +140,7 @@ export function registerBattle(io: Server, socket: Socket) {
         return;
       }
 
-      const problem = getProblem(room.problemId);
+      const problem = await getProblemById(room.problemId);
       if (!problem) {
         socket.emit("battle:error", { message: "Problem not found" });
         return;
@@ -125,7 +167,6 @@ export function registerBattle(io: Server, socket: Socket) {
         });
         const result = await job.waitUntilFinished(submissionEvents, 60_000);
 
-        // Full details only to the submitter; just the score to the room
         socket.emit("battle:result", result);
         io.to(roomId).emit("battle:progress", {
           playerId: socket.id,

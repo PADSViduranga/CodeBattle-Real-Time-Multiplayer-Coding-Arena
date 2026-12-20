@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import type { Server, Socket } from "socket.io";
 import { redis } from "./lib/redis";
 import { startBattle } from "./battle/battle";
+import type { AuthUser } from "./auth/jwt";
 
 const QUEUE_KEY = "mm:queue";
 const TTL_SECONDS = 60 * 60;
@@ -22,11 +23,12 @@ const JOIN_QUEUE_SCRIPT = `
 export function registerMatchmaking(io: Server, socket: Socket) {
   socket.on("queue:join", async (payload: { name?: string } = {}) => {
     try {
-      const name =
-        (payload.name ?? "").trim().slice(0, 20) || `Player-${socket.id.slice(0, 4)}`;
-      socket.data.name = name;
+      const user = socket.data.user as AuthUser | undefined;
+      const guestName =
+        (payload.name ?? "").trim().slice(0, 20) || `Guest-${socket.id.slice(0, 4)}`;
+      const name = user ? user.username : guestName;
 
-      await redis.hset(`player:${socket.id}`, { name });
+      await redis.hset(`player:${socket.id}`, { name, userId: user?.id ?? "" });
       await redis.expire(`player:${socket.id}`, TTL_SECONDS);
 
       const opponentId = (await redis.eval(
@@ -39,7 +41,8 @@ export function registerMatchmaking(io: Server, socket: Socket) {
         return;
       }
 
-      const opponentName = (await redis.hget(`player:${opponentId}`, "name")) ?? "Opponent";
+      const opponent = await redis.hgetall(`player:${opponentId}`);
+      const opponentName = opponent.name || "Opponent";
       const roomId = randomUUID();
       const players = [
         { id: opponentId, name: opponentName },
@@ -50,6 +53,10 @@ export function registerMatchmaking(io: Server, socket: Socket) {
         status: "ready",
         player1: opponentId,
         player2: socket.id,
+        player1Name: opponentName,
+        player2Name: name,
+        player1UserId: opponent.userId ?? "",
+        player2UserId: user?.id ?? "",
         createdAt: Date.now().toString(),
       });
       await redis.expire(`room:${roomId}`, TTL_SECONDS);
