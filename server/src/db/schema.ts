@@ -1,0 +1,36 @@
+import { integer, jsonb, pgTable, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import type { TestCase } from "../sandbox/judge";
+import type { LanguageId } from "../sandbox/languages";
+
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  username: varchar("username", { length: 20 }).notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  rating: integer("rating").notNull().default(1200),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const problems = pgTable("problems", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  title: varchar("title", { length: 120 }).notNull(),
+  difficulty: varchar("difficulty", { length: 10 }).$type<"easy" | "medium" | "hard">().notNull(),
+  description: text("description").notNull(),
+  examples: jsonb("examples").$type<TestCase[]>().notNull(),
+  tests: jsonb("tests").$type<TestCase[]>().notNull(),
+  starterCode: jsonb("starter_code").$type<Record<LanguageId, string>>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const matches = pgTable("matches", {
+  id: uuid("id").primaryKey(), // same as the battle room id
+  problemId: varchar("problem_id", { length: 64 }).notNull().references(() => problems.id),
+  player1Id: uuid("player1_id").references(() => users.id),
+  player2Id: uuid("player2_id").references(() => users.id),
+  player1Name: varchar("player1_name", { length: 20 }).notNull(),
+  player2Name: varchar("player2_name", { length: 20 }).notNull(),
+  winnerId: uuid("winner_id").references(() => users.id),
+  winnerName: varchar("winner_name", { length: 20 }),
+  endReason: varchar("end_reason", { length: 16 }).notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  endedAt: timestamp("ended_at", { withTimezone: true }).notNull().defaultNow(),
+});
