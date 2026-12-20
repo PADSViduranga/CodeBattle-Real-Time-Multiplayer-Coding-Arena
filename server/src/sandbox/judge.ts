@@ -1,5 +1,5 @@
 import { runCode } from "./runner";
-import type { LanguageId } from "./languages";
+import { LANGUAGES, type LanguageId } from "./languages";
 
 export interface TestCase {
   input: string;
@@ -9,6 +9,7 @@ export interface TestCase {
 export type Verdict =
   | "passed"
   | "wrong_answer"
+  | "compile_error"
   | "runtime_error"
   | "time_limit_exceeded"
   | "output_limit_exceeded";
@@ -36,6 +37,7 @@ export async function judge(
   code: string,
   tests: TestCase[]
 ): Promise<JudgeResult> {
+  const lang = LANGUAGES[language];
   const results: TestResult[] = [];
 
   for (const [index, test] of tests.entries()) {
@@ -44,15 +46,17 @@ export async function judge(
     let verdict: Verdict;
     if (run.timedOut) verdict = "time_limit_exceeded";
     else if (run.outputLimitExceeded) verdict = "output_limit_exceeded";
+    else if (run.exitCode !== 0 && lang.compileErrorPattern?.test(run.stderr)) verdict = "compile_error";
     else if (run.exitCode !== 0) verdict = "runtime_error";
     else if (normalize(run.stdout) === normalize(test.expectedOutput)) verdict = "passed";
     else verdict = "wrong_answer";
 
+    const showStderr = verdict === "runtime_error" || verdict === "compile_error";
     results.push({
       index,
       verdict,
       durationMs: run.durationMs,
-      stderr: verdict === "runtime_error" ? run.stderr.slice(0, 1000) : undefined,
+      stderr: showStderr ? run.stderr.replace("__COMPILE_ERROR__", "").trim().slice(0, 2000) : undefined,
     });
 
     if (verdict !== "passed") break; // stop at the first failing test, like most judges

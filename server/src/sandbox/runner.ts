@@ -12,10 +12,6 @@ export interface RunResult {
 }
 
 export const LIMITS = {
-  timeoutMs: 3000,
-  memory: "128m",
-  cpus: "0.5",
-  pids: "64",
   maxOutputBytes: 64 * 1024,
   maxCodeBytes: 64 * 1024,
 };
@@ -32,18 +28,18 @@ export function runCode(language: LanguageId, code: string, input: string): Prom
     "run", "--rm", "-i",
     "--name", containerName,
     "--network", "none",
-    "--memory", LIMITS.memory,
-    "--memory-swap", LIMITS.memory,
-    "--cpus", LIMITS.cpus,
-    "--pids-limit", LIMITS.pids,
+    "--memory", lang.memory,
+    "--memory-swap", lang.memory,
+    "--cpus", lang.cpus,
+    "--pids-limit", lang.pids,
     "--read-only",
-    "--tmpfs", "/tmp:rw,size=16m",
+    "--tmpfs", "/tmp:rw,exec,size=64m", // exec needed to run compiled C++ binaries
     "--user", "65534:65534",
     "--cap-drop", "ALL",
     "--security-opt", "no-new-privileges",
     "-e", "CODE", // value comes from the env below, so code never appears in the process list
     lang.image,
-    "sh", "-c", `printf '%s' "$CODE" > /tmp/${lang.fileName} && exec ${lang.runCommand}`,
+    "sh", "-c", `printf '%s' "$CODE" > /tmp/${lang.fileName} && ${lang.runCommand}`,
   ];
 
   return new Promise((resolve) => {
@@ -63,7 +59,7 @@ export function runCode(language: LanguageId, code: string, input: string): Prom
     const timer = setTimeout(() => {
       timedOut = true;
       killContainer();
-    }, LIMITS.timeoutMs);
+    }, lang.timeoutMs);
 
     const collect = (target: "stdout" | "stderr") => (chunk: Buffer) => {
       bytes += chunk.length;

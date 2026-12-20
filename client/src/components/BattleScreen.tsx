@@ -8,6 +8,7 @@ import type { BattleStart, JudgeResult, LanguageId, Progress } from "@/lib/types
 const VERDICT_LABEL: Record<string, string> = {
   passed: "✅ Passed",
   wrong_answer: "❌ Wrong answer",
+  compile_error: "🛠️ Compile error",
   runtime_error: "💥 Runtime error",
   time_limit_exceeded: "⏱️ Time limit exceeded",
   output_limit_exceeded: "📜 Output limit exceeded",
@@ -167,6 +168,8 @@ export function BattleScreen({ battle, myId, socket }: BattleScreenProps) {
             >
               <option value="python">Python</option>
               <option value="javascript">JavaScript</option>
+              <option value="java">Java</option>
+              <option value="cpp">C++</option>
             </select>
             <button
               onClick={submit}

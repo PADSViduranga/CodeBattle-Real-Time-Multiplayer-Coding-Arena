@@ -1,4 +1,4 @@
-export type LanguageId = "python" | "javascript";
+export type LanguageId = "python" | "javascript" | "java" | "cpp";
 
 export interface Player {
   id: string;
@@ -29,6 +29,7 @@ export interface BattleStart {
 export type Verdict =
   | "passed"
   | "wrong_answer"
+  | "compile_error"
   | "runtime_error"
   | "time_limit_exceeded"
   | "output_limit_exceeded";
