@@ -13,7 +13,7 @@ async function account(username: string): Promise<Account> {
   const init = {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password: "testpass123" }),
+    body: JSON.stringify({ username, email: `${username}@example.test`, password: "testpass123" }),
   };
   let res = await fetch(`${URL}/api/auth/register`, init);
   if (res.status === 409) res = await fetch(`${URL}/api/auth/login`, init);

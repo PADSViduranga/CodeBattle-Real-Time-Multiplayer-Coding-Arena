@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Socket } from "socket.io-client";
 import { getSocket, reconnectSocket } from "@/lib/socket";
-import { authenticate, clearToken, fetchMe } from "@/lib/auth";
+import { clearToken, fetchMe } from "@/lib/auth";
 import { getPreferredLanguage, setPreferredLanguage } from "@/lib/prefs";
 import type { BattleEnd, BattleStart, LanguageId, User } from "@/lib/types";
 import { Splash } from "@/components/Splash";
@@ -88,8 +88,7 @@ export default function PlayPage() {
   const finishSplash = useCallback(() => setPhase("lobby"), []);
   const startBattle = useCallback(() => setPhase("battle"), []);
 
-  const handleAuth = async (mode: "login" | "register", username: string, password: string) => {
-    const u = await authenticate(mode, username, password);
+  const handleLoggedIn = (u: User) => {
     setUser(u);
     reconnectSocket();
   };
@@ -157,7 +156,7 @@ export default function PlayPage() {
       onGuestName={setGuestName}
       onLanguage={chooseLanguage}
       onFindMatch={findMatch}
-      onAuth={handleAuth}
+      onLoggedIn={handleLoggedIn}
       onLogout={logout}
     />
   );

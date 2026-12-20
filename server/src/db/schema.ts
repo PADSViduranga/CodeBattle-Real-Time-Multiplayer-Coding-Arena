@@ -1,4 +1,4 @@
-import { integer, jsonb, pgTable, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import { boolean, integer, jsonb, pgTable, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
 import type { TestCase } from "../sandbox/judge";
 import type { LanguageId } from "../sandbox/languages";
 
@@ -6,6 +6,10 @@ export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   username: varchar("username", { length: 20 }).notNull().unique(),
   passwordHash: text("password_hash").notNull(),
+  email: varchar("email", { length: 254 }).unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  verifyTokenHash: text("verify_token_hash"), // sha256 of the emailed token, never the token itself
+  verifyExpiresAt: timestamp("verify_expires_at", { withTimezone: true }),
   rating: integer("rating").notNull().default(1200),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

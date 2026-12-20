@@ -19,7 +19,7 @@ interface LobbyProps {
   onGuestName: (name: string) => void;
   onLanguage: (language: LanguageId) => void;
   onFindMatch: () => void;
-  onAuth: (mode: "login" | "register", username: string, password: string) => Promise<void>;
+  onLoggedIn: (user: User) => void;
   onLogout: () => void;
 }
 
@@ -37,7 +37,7 @@ const SwordsIcon = () => (
 );
 
 export function Lobby(props: LobbyProps) {
-  const { connected, user, language, guestName, onGuestName, onLanguage, onFindMatch, onAuth, onLogout } = props;
+  const { connected, user, language, guestName, onGuestName, onLanguage, onFindMatch, onLoggedIn, onLogout } = props;
   const [recent, setRecent] = useState<MatchHistoryItem[]>([]);
   const [top, setTop] = useState<LeaderboardEntry[]>([]);
 
@@ -131,7 +131,7 @@ export function Lobby(props: LobbyProps) {
               <h2 className="font-display text-[26px] font-semibold">Want a rating?</h2>
               <p className="mt-1 mb-4 font-bold text-muted">Log in or sign up to play ranked matches and climb the leaderboard.</p>
               <div className="max-w-[420px]">
-                <AuthForm onAuth={onAuth} />
+                <AuthForm onLoggedIn={onLoggedIn} />
               </div>
             </Card>
           )}

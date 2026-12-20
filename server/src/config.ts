@@ -14,4 +14,12 @@ export const config = {
     process.env.DATABASE_URL || "postgresql://codebattle:codebattle_dev@localhost:5432/codebattle",
   jwtSecret: required("JWT_SECRET"),
   sandboxConcurrency: Number(process.env.SANDBOX_CONCURRENCY) || 4,
+  smtp: {
+    host: process.env.SMTP_HOST || "localhost",
+    port: Number(process.env.SMTP_PORT) || 1025,
+    secure: process.env.SMTP_SECURE === "true",
+    user: process.env.SMTP_USER || "",
+    pass: process.env.SMTP_PASS || "",
+    from: process.env.SMTP_FROM || "Code Battle <no-reply@codebattle.local>",
+  },
 };
