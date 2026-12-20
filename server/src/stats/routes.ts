@@ -9,12 +9,13 @@ export const statsRouter = Router();
 
 // Top 20 players by rating
 statsRouter.get("/leaderboard", async (_req, res) => {
+  // Table names are written out so "users.id" always means the outer player row
   const gamesPlayed = sql<number>`(
-    select count(*) from ${matches}
-    where ${matches.player1Id} = ${users.id} or ${matches.player2Id} = ${users.id}
+    select count(*) from matches m
+    where m.player1_id = users.id or m.player2_id = users.id
   )`.mapWith(Number);
   const wins = sql<number>`(
-    select count(*) from ${matches} where ${matches.winnerId} = ${users.id}
+    select count(*) from matches m where m.winner_id = users.id
   )`.mapWith(Number);
 
   const rows = await db

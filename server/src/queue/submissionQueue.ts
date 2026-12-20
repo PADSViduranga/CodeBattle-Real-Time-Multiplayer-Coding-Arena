@@ -46,3 +46,7 @@ export const submissionQueue = new Queue<SubmissionJob, JobResult>(QUEUE_NAME, {
 });
 
 export const submissionEvents = new QueueEvents(QUEUE_NAME, { connection: bullConnection });
+
+// Many submissions can wait for results at the same time; that's expected
+submissionQueue.setMaxListeners(500);
+submissionEvents.setMaxListeners(500);

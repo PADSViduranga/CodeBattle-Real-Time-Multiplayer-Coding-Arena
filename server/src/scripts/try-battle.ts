@@ -1,13 +1,7 @@
 import { io, type Socket } from "socket.io-client";
+import { SOLUTIONS } from "./solutions";
 
 const URL = "http://localhost:4000";
-
-// Correct Python solution for each problem
-const SOLUTIONS: Record<string, string> = {
-  "sum-two": "a, b = map(int, input().split())\nprint(a + b)",
-  "reverse-string": "print(input()[::-1])",
-  "count-vowels": "s = input()\nprint(sum(1 for c in s.lower() if c in 'aeiou'))",
-};
 
 const connect = () =>
   new Promise<Socket>((resolve) => {
