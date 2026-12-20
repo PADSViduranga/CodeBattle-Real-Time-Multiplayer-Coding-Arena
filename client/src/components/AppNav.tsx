@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Logo } from "@/components/ui/Logo";
+import { SoundToggle } from "@/components/ui/SoundToggle";
 import type { User } from "@/lib/types";
 
 interface AppNavProps {
@@ -34,6 +35,7 @@ export function AppNav({ active, user, onLogout }: AppNavProps) {
           ))}
         </div>
         <div className="flex items-center gap-3">
+          <SoundToggle />
           {user ? (
             <>
               <span className="flex items-center gap-2.5 rounded-full border-[3px] border-ink bg-white py-1 pl-1 pr-3.5">

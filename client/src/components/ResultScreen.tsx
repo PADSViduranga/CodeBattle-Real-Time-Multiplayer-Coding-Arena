@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
+import { sfx } from "@/lib/sound";
 import { Mascot } from "@/components/ui/Mascot";
 import { Button } from "@/components/ui/Button";
 import type { BattleEnd } from "@/lib/types";
@@ -32,6 +34,10 @@ export function ResultScreen({ end, myId, loggedIn, problemTitle, rivalName = "y
   const won = end.winnerId !== null && end.winnerId === myId;
   const draw = end.winnerId === null;
   const change = myId ? end.ratingChanges?.[myId] : undefined;
+
+  useEffect(() => {
+    sfx(won ? "win" : draw ? "pass" : "lose");
+  }, [won, draw]);
 
   const theme = won
     ? { bg: "bg-sun", title: "You won!", mood: "excited" as const }

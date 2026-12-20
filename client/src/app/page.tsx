@@ -3,6 +3,7 @@ import { Logo } from "@/components/ui/Logo";
 import { Mascot } from "@/components/ui/Mascot";
 import { LinkButton } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { SoundToggle } from "@/components/ui/SoundToggle";
 
 function ArrowIcon() {
   return (
@@ -62,6 +63,7 @@ export default function LandingPage() {
             <Link href="/leaderboard" className="hover:text-green-dark">Leaderboard</Link>
           </div>
           <div className="flex items-center gap-3">
+            <SoundToggle />
             <LinkButton href="/play" variant="white" size="sm">Log in</LinkButton>
             <LinkButton href="/play" size="sm">Play now</LinkButton>
           </div>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { BattleStart } from "@/lib/types";
+import { sfx } from "@/lib/sound";
 
 interface VersusIntroProps {
   battle: BattleStart;
@@ -15,6 +16,7 @@ export function VersusIntro({ battle, myId, onDone }: VersusIntroProps) {
   const rival = battle.players.find((p) => p.id !== myId);
 
   useEffect(() => {
+    sfx(count === 3 ? "matchFound" : count === 0 ? "go" : "tick");
     if (count === 0) {
       const t = setTimeout(onDone, 400);
       return () => clearTimeout(t);

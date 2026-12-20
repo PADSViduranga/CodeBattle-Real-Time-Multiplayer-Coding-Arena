@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import type { Socket } from "socket.io-client";
 import { LogoMark } from "@/components/ui/Logo";
 import { Button } from "@/components/ui/Button";
+import { SoundToggle } from "@/components/ui/SoundToggle";
+import { sfx } from "@/lib/sound";
 import { LANGUAGES, LANGUAGE_LABELS, setPreferredLanguage } from "@/lib/prefs";
 import type { BattleStart, JudgeResult, LanguageId, Progress, RunOutput } from "@/lib/types";
 
@@ -106,11 +108,13 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
     const onResult = (r: JudgeResult) => {
       setSubmitting(false);
       setLastResult(r);
+      if (r.passed < r.total) sfx("fail");
       setTab("results");
     };
     const onRunResult = (r: RunOutput) => {
       setRunning(false);
       setRunOutput(r);
+      sfx(r.exitCode === 0 && !r.timedOut ? "pass" : "fail");
       addFeed(`You ran custom input (${r.durationMs} ms)`, "me");
     };
     const onProgress = (p: Progress) => {
@@ -119,6 +123,7 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
         addFeed(`You: ${p.passed}/${p.total} — ${VERDICT_LABEL[p.verdict]}`, "me");
       } else {
         setRivalProgress(p);
+        sfx("rival");
         addFeed(`${rivalName} passed ${p.passed}/${p.total} tests`, "rival");
       }
     };
@@ -154,11 +159,13 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
   };
 
   const submit = () => {
+    sfx("submit");
     setSubmitting(true);
     socket.emit("battle:submit", { roomId: battle.roomId, language, code: code[language] });
   };
 
   const run = () => {
+    sfx("run");
     setRunning(true);
     setTab("input");
     socket.emit("battle:run", { roomId: battle.roomId, language, code: code[language], input: customInput });
@@ -196,7 +203,10 @@ export function BattleScreen({ battle, myId, socket, initialLanguage }: BattleSc
           </div>
           <MiniProgress name={rivalName} progress={rivalProgress} color="bg-rival" reverse />
         </div>
-        <Button variant="white" size="sm" onClick={forfeit}>Forfeit</Button>
+        <div className="flex items-center gap-2.5">
+          <SoundToggle />
+          <Button variant="white" size="sm" onClick={forfeit}>Forfeit</Button>
+        </div>
       </header>
 
       <div className="flex flex-1 flex-wrap items-stretch gap-5 p-5">
