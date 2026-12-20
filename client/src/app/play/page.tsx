@@ -1,28 +1,38 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Socket } from "socket.io-client";
 import { getSocket, reconnectSocket } from "@/lib/socket";
 import { authenticate, clearToken, fetchMe } from "@/lib/auth";
-import type { BattleEnd, BattleStart, User } from "@/lib/types";
+import { getPreferredLanguage, setPreferredLanguage } from "@/lib/prefs";
+import type { BattleEnd, BattleStart, LanguageId, User } from "@/lib/types";
+import { Splash } from "@/components/Splash";
 import { Lobby } from "@/components/Lobby";
+import { Searching } from "@/components/Searching";
 import { BattleScreen } from "@/components/BattleScreen";
 import { ResultScreen } from "@/components/ResultScreen";
 
-type Phase = "lobby" | "queued" | "battle" | "ended";
+type Phase = "splash" | "lobby" | "queued" | "battle" | "ended";
 
-export default function Home() {
+export default function PlayPage() {
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
   const [myId, setMyId] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
-  const [phase, setPhase] = useState<Phase>("lobby");
+  const [phase, setPhase] = useState<Phase>("splash");
+  const [splashTimedOut, setSplashTimedOut] = useState(false);
+  const [language, setLanguage] = useState<LanguageId>("python");
+  const [guestName, setGuestName] = useState("");
   const [battle, setBattle] = useState<BattleStart | null>(null);
   const [end, setEnd] = useState<BattleEnd | null>(null);
 
-  // Restore login from a saved token
+  // Restore login and language preference
   useEffect(() => {
     void fetchMe().then(setUser);
+    setLanguage(getPreferredLanguage());
+    // Don't keep people on the splash forever if the server is down
+    const t = setTimeout(() => setSplashTimedOut(true), 5000);
+    return () => clearTimeout(t);
   }, []);
 
   useEffect(() => {
@@ -35,11 +45,10 @@ export default function Home() {
     };
     const onDisconnect = () => {
       setConnected(false);
-      setPhase("lobby");
       setBattle(null);
+      setPhase((p) => (p === "splash" ? p : "lobby"));
     };
     const onConnectError = (err: Error) => {
-      // Server rejected our token: forget it and reconnect as a guest
       if (err.message === "Invalid or expired token") {
         clearToken();
         setUser(null);
@@ -55,7 +64,7 @@ export default function Home() {
     const onEnd = (e: BattleEnd) => {
       setEnd(e);
       setPhase("ended");
-      void fetchMe().then(setUser); // refresh rating
+      void fetchMe().then(setUser);
     };
 
     if (s.connected) onConnect();
@@ -75,6 +84,8 @@ export default function Home() {
     };
   }, []);
 
+  const finishSplash = useCallback(() => setPhase("lobby"), []);
+
   const handleAuth = async (mode: "login" | "register", username: string, password: string) => {
     const u = await authenticate(mode, username, password);
     setUser(u);
@@ -87,7 +98,12 @@ export default function Home() {
     reconnectSocket();
   };
 
-  const findMatch = (guestName: string) => {
+  const chooseLanguage = (l: LanguageId) => {
+    setLanguage(l);
+    setPreferredLanguage(l);
+  };
+
+  const findMatch = () => {
     socket?.emit("queue:join", { name: guestName });
     setPhase("queued");
   };
@@ -96,6 +112,14 @@ export default function Home() {
     socket?.emit("queue:leave");
     setPhase("lobby");
   };
+
+  if (phase === "splash") {
+    return <Splash ready={connected || splashTimedOut} onDone={finishSplash} />;
+  }
+
+  if (phase === "queued") {
+    return <Searching user={user} guestName={guestName} language={language} onCancel={cancel} />;
+  }
 
   if (phase === "battle" && battle && socket && myId) {
     return <BattleScreen key={battle.roomId} battle={battle} myId={myId} socket={socket} />;
@@ -119,10 +143,12 @@ export default function Home() {
   return (
     <Lobby
       connected={connected}
-      queued={phase === "queued"}
       user={user}
+      language={language}
+      guestName={guestName}
+      onGuestName={setGuestName}
+      onLanguage={chooseLanguage}
       onFindMatch={findMatch}
-      onCancel={cancel}
       onAuth={handleAuth}
       onLogout={logout}
     />

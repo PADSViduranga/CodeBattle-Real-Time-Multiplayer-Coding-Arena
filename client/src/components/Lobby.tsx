@@ -1,110 +1,192 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import type { User } from "@/lib/types";
-import { AuthForm } from "./AuthForm";
+import { useEffect, useState } from "react";
+import { AppNav } from "@/components/AppNav";
+import { AuthForm } from "@/components/AuthForm";
+import { Mascot } from "@/components/ui/Mascot";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { fetchLeaderboard, fetchMyMatches } from "@/lib/stats";
+import { LANGUAGES, LANGUAGE_LABELS } from "@/lib/prefs";
+import type { LanguageId, LeaderboardEntry, MatchHistoryItem, User } from "@/lib/types";
 
 interface LobbyProps {
   connected: boolean;
-  queued: boolean;
   user: User | null;
-  onFindMatch: (guestName: string) => void;
-  onCancel: () => void;
+  language: LanguageId;
+  guestName: string;
+  onGuestName: (name: string) => void;
+  onLanguage: (language: LanguageId) => void;
+  onFindMatch: () => void;
   onAuth: (mode: "login" | "register", username: string, password: string) => Promise<void>;
   onLogout: () => void;
 }
 
-export function Lobby({ connected, queued, user, onFindMatch, onCancel, onAuth, onLogout }: LobbyProps) {
-  const [guestName, setGuestName] = useState("");
+const RESULT_STYLE = {
+  win: { row: "bg-green-tint", badge: "bg-green", label: "WIN" },
+  loss: { row: "bg-rival-tint", badge: "bg-rival", label: "LOSS" },
+  draw: { row: "bg-sun-tint", badge: "bg-sun", label: "DRAW" },
+};
 
-  const findButton = (label: string) => (
-    <button
-      onClick={() => onFindMatch(guestName)}
-      disabled={!connected}
-      className="w-full rounded-lg bg-indigo-600 px-4 py-3 font-semibold hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
-    >
-      {label}
-    </button>
-  );
+const SwordsIcon = () => (
+  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1B2A1F" strokeWidth="2.4"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2M9.5 17.5L21 6V3h-3L6.5 14.5M11 19l-6-6M8 16l-4 4M5 21l-2-2" />
+  </svg>
+);
+
+export function Lobby(props: LobbyProps) {
+  const { connected, user, language, guestName, onGuestName, onLanguage, onFindMatch, onAuth, onLogout } = props;
+  const [recent, setRecent] = useState<MatchHistoryItem[]>([]);
+  const [top, setTop] = useState<LeaderboardEntry[]>([]);
+
+  useEffect(() => {
+    fetchLeaderboard().then((rows) => setTop(rows.slice(0, 3))).catch(() => setTop([]));
+    if (user) fetchMyMatches().then(setRecent).catch(() => setRecent([]));
+    else setRecent([]);
+  }, [user]);
+
+  const wins = recent.filter((m) => m.result === "win").length;
+  const myRank = user ? top.find((t) => t.username === user.username)?.rank : undefined;
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
-        <h1 className="text-3xl font-bold tracking-tight">⚔️ Code Battle</h1>
-        <p className="mt-2 text-slate-400">
-          Real-time 1v1 coding duels. First to pass every test wins.
-        </p>
+    <div className="min-h-screen bg-ground">
+      <AppNav active="play" user={user} onLogout={onLogout} />
 
-        <div className="mt-4 flex items-center gap-2 text-sm text-slate-300">
-          <span className={`h-2.5 w-2.5 rounded-full ${connected ? "bg-emerald-400" : "bg-red-500"}`} />
-          {connected ? "Connected to server" : "Connecting to server..."}
-        </div>
+      <main className="mx-auto flex max-w-[1200px] flex-wrap items-start gap-7 px-8 pb-14 pt-10">
+        <div className="flex min-w-0 flex-[999_1_620px] flex-col gap-7">
+          {/* Find a match */}
+          <Card shadow="lg" className="cb-rise flex flex-wrap items-center gap-9 rounded-[30px] p-10">
+            <Mascot mood="happy" size={150} className="cb-bob flex-none" />
+            <div className="min-w-0 flex-[1_1_340px]">
+              <h1 className="font-display text-[clamp(36px,4vw,48px)] font-bold leading-[1.05]">
+                Ready to battle{user ? `, ${user.username}` : ""}?
+              </h1>
+              <p className="mt-3 text-lg text-muted">Pick your weapon of choice. You can still switch inside the battle.</p>
 
-        {queued ? (
-          <div className="mt-6 space-y-3">
-            <div className="animate-pulse rounded-lg bg-indigo-500/10 px-4 py-3 text-center text-indigo-300">
-              🔍 Looking for an opponent...
+              {!user && (
+                <label className="mt-5 block">
+                  <span className="text-[15px] font-extrabold">Guest name</span>
+                  <input value={guestName} onChange={(e) => onGuestName(e.target.value)} maxLength={20}
+                    placeholder="e.g. CodeNinja"
+                    className="mt-1.5 w-full max-w-[320px] rounded-xl border-[3px] border-ink bg-white px-3.5 py-2.5 font-bold outline-none focus:bg-green-tint" />
+                </label>
+              )}
+
+              <fieldset className="mt-5">
+                <legend className="mb-2.5 text-[15px] font-extrabold">Starting language</legend>
+                <div className="flex flex-wrap gap-2.5">
+                  {LANGUAGES.map((l) => (
+                    <button key={l} type="button" aria-pressed={language === l} onClick={() => onLanguage(l)}
+                      className={`cb-press rounded-[14px] border-[3px] border-ink px-4 py-2.5 font-extrabold ${
+                        language === l ? "bg-green shadow-chunky-sm" : "bg-white"}`}>
+                      {LANGUAGE_LABELS[l]}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+
+              <Button size="lg" onClick={onFindMatch} disabled={!connected} className="cb-pulse mt-7">
+                <SwordsIcon />
+                {connected ? "Find a match" : "Connecting…"}
+              </Button>
             </div>
-            <button
-              onClick={onCancel}
-              className="w-full rounded-lg border border-slate-700 px-4 py-2 text-slate-300 hover:bg-slate-800"
-            >
-              Cancel
-            </button>
-          </div>
-        ) : user ? (
-          <div className="mt-6 space-y-4">
-            <div className="flex items-center justify-between rounded-lg bg-slate-950 px-4 py-3">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 font-bold uppercase">
-                  {user.username[0]}
-                </div>
-                <div>
-                  <div className="font-semibold">{user.username}</div>
-                  <div className="text-sm text-slate-400">⭐ Rating {user.rating}</div>
-                </div>
+          </Card>
+
+          {/* Recent matches or login */}
+          {user ? (
+            <Card className="cb-rise cb-d2 p-7">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-display text-[26px] font-semibold">Recent matches</h2>
+                <Link href="/history" className="font-extrabold underline">See all</Link>
               </div>
-              <button onClick={onLogout} className="text-sm text-slate-400 hover:text-slate-200">
-                Log out
-              </button>
-            </div>
-            {findButton("Find match")}
-          </div>
-        ) : (
-          <div className="mt-6 space-y-5">
-            <AuthForm onAuth={onAuth} />
-
-            <div className="flex items-center gap-3 text-xs uppercase text-slate-500">
-              <div className="h-px flex-1 bg-slate-800" />
-              or play as a guest
-              <div className="h-px flex-1 bg-slate-800" />
-            </div>
-
-            <div className="space-y-3">
-              <input
-                value={guestName}
-                onChange={(e) => setGuestName(e.target.value)}
-                maxLength={20}
-                placeholder="Guest name (optional)"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 outline-none focus:border-indigo-500"
-              />
-              {findButton("Play as guest")}
-            </div>
-          </div>
-        )}
-
-        <div className="mt-6 flex justify-center gap-6 border-t border-slate-800 pt-4 text-sm">
-          <Link href="/leaderboard" className="text-slate-400 hover:text-white">
-            🏅 Leaderboard
-          </Link>
-          {user && (
-            <Link href="/history" className="text-slate-400 hover:text-white">
-              📜 Match history
-            </Link>
+              {recent.length === 0 ? (
+                <p className="mt-4 font-bold text-muted">No matches yet. Your first victory is waiting!</p>
+              ) : (
+                <ul className="mt-4 flex flex-col gap-3">
+                  {recent.slice(0, 3).map((m, i) => {
+                    const style = RESULT_STYLE[m.result];
+                    return (
+                      <li key={m.id} className={`cb-rise cb-d${i + 3} cb-lift flex items-center justify-between gap-3 rounded-[18px] border-[3px] border-ink px-4 py-3.5 ${style.row}`}>
+                        <div className="flex items-center gap-3.5">
+                          <span className={`rounded-lg border-2 border-ink px-2 py-0.5 text-[13px] font-extrabold ${style.badge}`}>{style.label}</span>
+                          <div>
+                            <div className="font-extrabold">vs {m.opponent}</div>
+                            <div className="text-sm font-semibold text-muted">{m.problem}</div>
+                          </div>
+                        </div>
+                        <span className={`font-code text-lg font-semibold ${
+                          m.ratingChange === null ? "text-muted" : m.ratingChange >= 0 ? "text-green-dark" : "text-[#B3261E]"}`}>
+                          {m.ratingChange === null ? "—" : `${m.ratingChange >= 0 ? "+" : "−"}${Math.abs(m.ratingChange)}`}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </Card>
+          ) : (
+            <Card className="cb-rise cb-d2 p-7">
+              <h2 className="font-display text-[26px] font-semibold">Want a rating?</h2>
+              <p className="mt-1 mb-4 font-bold text-muted">Log in or sign up to play ranked matches and climb the leaderboard.</p>
+              <div className="max-w-[420px]">
+                <AuthForm onAuth={onAuth} />
+              </div>
+            </Card>
           )}
         </div>
-      </div>
-    </main>
+
+        <aside className="flex min-w-0 flex-[1_1_320px] flex-col gap-7">
+          {user && (
+            <section aria-label="Your profile" className="cb-rise cb-d1 rounded-[26px] border-[3px] border-ink bg-green p-7 shadow-chunky">
+              <div className="flex items-center gap-4">
+                <span className="flex h-[72px] w-[72px] items-center justify-center rounded-full border-[3px] border-ink bg-sun font-display text-[34px] font-bold uppercase">
+                  {user.username[0]}
+                </span>
+                <div>
+                  <div className="font-display text-[28px] font-semibold">{user.username}</div>
+                  <div className="font-extrabold">Rating {user.rating}{myRank ? ` · Rank #${myRank}` : ""}</div>
+                </div>
+              </div>
+              <div className="mt-5 flex gap-2.5">
+                {[
+                  { value: wins, label: "Recent wins" },
+                  { value: recent.length, label: "Recent games" },
+                  { value: recent.length ? `${Math.round((wins / recent.length) * 100)}%` : "—", label: "Win rate" },
+                ].map((s) => (
+                  <div key={s.label} className="flex-1 rounded-2xl border-[3px] border-ink bg-white p-3 text-center">
+                    <div className="font-display text-[28px] font-bold">{s.value}</div>
+                    <div className="text-[13px] font-extrabold text-muted">{s.label}</div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <Card className="cb-rise cb-d3 p-7">
+            <h2 className="font-display text-[26px] font-semibold">Top players</h2>
+            {top.length === 0 ? (
+              <p className="mt-3 font-bold text-muted">Nobody yet. Be the first!</p>
+            ) : (
+              <ol className="mt-4 flex flex-col gap-2.5">
+                {top.map((p) => {
+                  const me = p.username === user?.username;
+                  const medal = p.rank === 1 ? "bg-sun" : p.rank === 2 ? "bg-[#E3E8DF]" : "bg-rival";
+                  return (
+                    <li key={p.username} className={`flex items-center gap-3 rounded-xl px-2 py-1 font-extrabold ${me ? "bg-green-tint" : ""}`}>
+                      <span className={`flex h-[34px] w-[34px] items-center justify-center rounded-full border-[3px] border-ink font-display ${medal}`}>{p.rank}</span>
+                      <span className="flex-1">{p.username}{me ? " (you)" : ""}</span>
+                      <span className="font-code">{p.rating}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            <Link href="/leaderboard" className="mt-4 inline-block font-extrabold underline">Full leaderboard</Link>
+          </Card>
+        </aside>
+      </main>
+    </div>
   );
 }

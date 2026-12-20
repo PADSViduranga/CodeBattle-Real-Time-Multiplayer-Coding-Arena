@@ -1,12 +1,16 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/ui/Button";
 
 type Mode = "login" | "register";
 
 interface AuthFormProps {
   onAuth: (mode: Mode, username: string, password: string) => Promise<void>;
 }
+
+const INPUT =
+  "w-full rounded-xl border-[3px] border-ink bg-white px-3.5 py-2.5 font-bold outline-none focus:bg-green-tint";
 
 export function AuthForm({ onAuth }: AuthFormProps) {
   const [mode, setMode] = useState<Mode>("login");
@@ -34,9 +38,8 @@ export function AuthForm({ onAuth }: AuthFormProps) {
         setMode(m);
         setError(null);
       }}
-      className={`flex-1 rounded-md py-2 text-sm font-medium ${
-        mode === m ? "bg-slate-700 text-white" : "text-slate-400 hover:text-slate-200"
-      }`}
+      aria-pressed={mode === m}
+      className={`flex-1 rounded-lg py-2 font-extrabold ${mode === m ? "bg-ink text-white" : "hover:bg-green-tint"}`}
     >
       {label}
     </button>
@@ -50,38 +53,27 @@ export function AuthForm({ onAuth }: AuthFormProps) {
       }}
       className="space-y-3"
     >
-      <div className="flex gap-1 rounded-lg bg-slate-950 p-1">
+      <div className="flex gap-1 rounded-xl border-[3px] border-ink bg-white p-1">
         {tab("login", "Log in")}
         {tab("register", "Sign up")}
       </div>
-
-      <input
-        value={username}
-        onChange={(e) => setUsername(e.target.value)}
-        placeholder="Username"
-        autoComplete="username"
-        maxLength={20}
-        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 outline-none focus:border-indigo-500"
-      />
-      <input
-        type="password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        placeholder={mode === "register" ? "Password (8+ characters)" : "Password"}
-        autoComplete={mode === "register" ? "new-password" : "current-password"}
-        maxLength={72}
-        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 outline-none focus:border-indigo-500"
-      />
-
-      {error && <p className="rounded-md bg-red-500/10 px-3 py-2 text-sm text-red-300">{error}</p>}
-
-      <button
-        type="submit"
-        disabled={loading || !username || !password}
-        className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 font-semibold hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        {loading ? "Please wait..." : mode === "login" ? "Log in" : "Create account"}
-      </button>
+      <label className="block">
+        <span className="sr-only">Username</span>
+        <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username"
+          autoComplete="username" maxLength={20} className={INPUT} />
+      </label>
+      <label className="block">
+        <span className="sr-only">Password</span>
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+          placeholder={mode === "register" ? "Password (8+ characters)" : "Password"}
+          autoComplete={mode === "register" ? "new-password" : "current-password"} maxLength={72} className={INPUT} />
+      </label>
+      {error && (
+        <p className="rounded-xl border-[3px] border-ink bg-rival-tint px-3 py-2 text-sm font-extrabold">{error}</p>
+      )}
+      <Button type="submit" variant="green" className="w-full" disabled={loading || !username || !password}>
+        {loading ? "Please wait…" : mode === "login" ? "Log in" : "Create account"}
+      </Button>
     </form>
   );
 }
