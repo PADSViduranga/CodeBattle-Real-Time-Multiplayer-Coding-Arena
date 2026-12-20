@@ -20,5 +20,5 @@ export const LANGUAGES: Record<LanguageId, LanguageConfig> = {
 };
 
 export function isLanguageId(value: string): value is LanguageId {
-  return value in LANGUAGES;
+  return Object.hasOwn(LANGUAGES, value);
 }

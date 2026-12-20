@@ -5,6 +5,8 @@ import { Server } from "socket.io";
 import { config } from "./config";
 import { redis } from "./lib/redis";
 import { registerMatchmaking } from "./matchmaking";
+import { registerBattle } from "./battle/battle";
+import { startSubmissionWorker } from "./queue/worker";
 
 // HTTP API (Express)
 const app = express();
@@ -31,11 +33,15 @@ io.on("connection", (socket) => {
   });
 
   registerMatchmaking(io, socket);
+  registerBattle(io, socket);
 
   socket.on("disconnect", (reason) => {
     console.log(`❌ Player disconnected: ${socket.id} (${reason})`);
   });
 });
+
+// Code-execution worker (max SANDBOX_CONCURRENCY containers at once)
+startSubmissionWorker();
 
 httpServer.listen(config.port, () => {
   console.log(`🚀 Code Battle server running on http://localhost:${config.port}`);

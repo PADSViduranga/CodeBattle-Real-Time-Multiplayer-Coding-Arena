@@ -1,12 +1,12 @@
 import { randomUUID } from "crypto";
 import type { Server, Socket } from "socket.io";
 import { redis } from "./lib/redis";
+import { startBattle } from "./battle/battle";
 
 const QUEUE_KEY = "mm:queue";
-const TTL_SECONDS = 60 * 60; // room and player data expire after 1 hour
+const TTL_SECONDS = 60 * 60;
 
 // Runs atomically inside Redis: either take a waiting opponent or join the queue.
-// No other command can run in the middle, so two players can never grab the same opponent.
 const JOIN_QUEUE_SCRIPT = `
   local queue = KEYS[1]
   local me = ARGV[1]
@@ -41,6 +41,10 @@ export function registerMatchmaking(io: Server, socket: Socket) {
 
       const opponentName = (await redis.hget(`player:${opponentId}`, "name")) ?? "Opponent";
       const roomId = randomUUID();
+      const players = [
+        { id: opponentId, name: opponentName },
+        { id: socket.id, name },
+      ];
 
       await redis.hset(`room:${roomId}`, {
         status: "ready",
@@ -50,17 +54,11 @@ export function registerMatchmaking(io: Server, socket: Socket) {
       });
       await redis.expire(`room:${roomId}`, TTL_SECONDS);
 
-      // Put both players' sockets into the same Socket.IO room
       io.in([socket.id, opponentId]).socketsJoin(roomId);
-
-      io.to(roomId).emit("match:found", {
-        roomId,
-        players: [
-          { id: opponentId, name: opponentName },
-          { id: socket.id, name },
-        ],
-      });
+      io.to(roomId).emit("match:found", { roomId, players });
       console.log(`⚔️  Match: ${opponentName} vs ${name} (room ${roomId.slice(0, 8)})`);
+
+      await startBattle(io, roomId, players);
     } catch (err) {
       console.error("queue:join failed:", err);
       socket.emit("queue:error", { message: "Could not join the queue" });
