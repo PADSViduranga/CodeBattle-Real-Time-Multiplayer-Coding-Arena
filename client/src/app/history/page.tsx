@@ -28,7 +28,7 @@ export default function HistoryPage() {
 
   return (
     <main className="mx-auto max-w-3xl p-6">
-      <Link href="/" className="text-sm text-slate-400 hover:text-white">
+      <Link href="/play" className="text-sm text-slate-400 hover:text-white">
         ← Back to lobby
       </Link>
       <h1 className="mt-4 text-3xl font-bold">📜 Match history</h1>
@@ -41,7 +41,7 @@ export default function HistoryPage() {
       {user === undefined && <p className="mt-6 animate-pulse text-slate-400">Loading...</p>}
       {user === null && (
         <p className="mt-6 text-slate-400">
-          <Link href="/" className="text-indigo-300 underline">Log in</Link> to see your match history.
+          <Link href="/play" className="text-indigo-300 underline">Log in</Link> to see your match history.
         </p>
       )}
       {error && <p className="mt-6 rounded-lg bg-red-500/10 p-4 text-red-300">{error}</p>}

@@ -20,7 +20,7 @@ export default function LeaderboardPage() {
 
   return (
     <main className="mx-auto max-w-3xl p-6">
-      <Link href="/" className="text-sm text-slate-400 hover:text-white">
+      <Link href="/play" className="text-sm text-slate-400 hover:text-white">
         ← Back to lobby
       </Link>
       <h1 className="mt-4 text-3xl font-bold">🏅 Leaderboard</h1>
