@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, asc, desc, eq, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { matches, problems, users } from "../db/schema";
 import { requireAuth } from "../auth/routes";
@@ -21,7 +21,7 @@ statsRouter.get("/leaderboard", async (_req, res) => {
   const rows = await db
     .select({ username: users.username, rating: users.rating, gamesPlayed, wins })
     .from(users)
-    .where(and(eq(users.emailVerified, true), sql`${gamesPlayed} > 0`))
+    .where(and(eq(users.emailVerified, true), isNull(users.deletedAt), sql`${gamesPlayed} > 0`))
     .orderBy(desc(users.rating), asc(users.createdAt))
     .limit(20);
 

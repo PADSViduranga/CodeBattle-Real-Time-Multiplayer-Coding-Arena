@@ -7,6 +7,7 @@ import { users } from "../db/schema";
 import { redis } from "../lib/redis";
 import { sendVerificationEmail } from "../lib/mailer";
 import { signToken, verifyToken, type AuthUser } from "./jwt";
+import { bannedBody } from "./guards";
 
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -25,10 +26,11 @@ function pgError(err: unknown) {
   return { code: e?.code ?? e?.cause?.code, constraint: e?.constraint ?? e?.cause?.constraint ?? "" };
 }
 
-const publicUser = (u: { id: string; username: string; rating: number }) => ({
+const publicUser = (u: { id: string; username: string; rating: number; role?: string }) => ({
   id: u.id,
   username: u.username,
   rating: u.rating,
+  role: u.role ?? "player",
 });
 
 // Create a fresh one-time token, store only its hash, and email the link
@@ -133,6 +135,11 @@ authRouter.post("/login", async (req, res) => {
     return;
   }
 
+  if (user.bannedAt) {
+    res.status(403).json(bannedBody(user.banReason));
+    return;
+  }
+
   res.json({ token: signToken(user), user: publicUser(user) });
 });
 
@@ -188,7 +195,7 @@ authRouter.post("/resend-verification", async (req, res) => {
 authRouter.get("/me", requireAuth, async (_req, res) => {
   const authUser = res.locals.user as AuthUser;
   const [user] = await db
-    .select({ id: users.id, username: users.username, email: users.email, rating: users.rating, createdAt: users.createdAt })
+    .select({ id: users.id, username: users.username, email: users.email, rating: users.rating, createdAt: users.createdAt, role: users.role, pendingEmail: users.pendingEmail, usernameChangedAt: users.usernameChangedAt })
     .from(users)
     .where(eq(users.id, authUser.id))
     .limit(1);

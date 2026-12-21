@@ -21,6 +21,7 @@ export function AuthForm({ onLoggedIn }: AuthFormProps) {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState(""); // sign-up: type the password twice
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -29,12 +30,17 @@ export function AuthForm({ onLoggedIn }: AuthFormProps) {
 
   const switchMode = (m: Mode) => {
     setMode(m);
+    setConfirm("");
     setError(null);
     setNotice(null);
     setUnverifiedEmail(null);
   };
 
   const submit = async () => {
+    if (mode === "register" && password !== confirm) {
+      setError("Passwords don't match");
+      return;
+    }
     setError(null);
     setNotice(null);
     setUnverifiedEmail(null);
@@ -116,7 +122,8 @@ export function AuthForm({ onLoggedIn }: AuthFormProps) {
     </button>
   );
 
-  const canSubmit = mode === "login" ? identifier && password : username && email && password;
+  const passwordsMatch = password.length > 0 && password === confirm;
+  const canSubmit = mode === "login" ? identifier && password : username && email && password && passwordsMatch;
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="space-y-3">
@@ -152,6 +159,22 @@ export function AuthForm({ onLoggedIn }: AuthFormProps) {
         placeholder={mode === "register" ? "Password (8+ characters)" : "Password"}
         autoComplete={mode === "register" ? "new-password" : "current-password"}
       />
+
+      {mode === "register" && (
+        <>
+          <PasswordInput
+            value={confirm}
+            onChange={setConfirm}
+            placeholder="Confirm password"
+            autoComplete="new-password"
+          />
+          {confirm.length > 0 && (
+            <p role="status" className={`text-sm font-extrabold ${passwordsMatch ? "text-green-dark" : "text-[#B3261E]"}`}>
+              {passwordsMatch ? "Passwords match ✓" : "Passwords don't match"}
+            </p>
+          )}
+        </>
+      )}
 
       {mode === "login" && (
         <button type="button" onClick={() => switchMode("forgot")} className="text-sm font-extrabold underline hover:text-green-dark">

@@ -1,6 +1,7 @@
 import type { Server, Socket } from "socket.io";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { redis } from "../lib/redis";
+import { hit } from "../lib/rateLimit";
 import { db } from "../db";
 import { matches, users } from "../db/schema";
 import { getProblemById, getRandomProblems } from "../db/problemsRepo";
@@ -38,7 +39,7 @@ export interface BattlePlayer {
   name: string;
 }
 
-type EndReason = "solved" | "time_up" | "forfeit" | "rounds";
+type EndReason = "solved" | "time_up" | "forfeit" | "rounds" | "admin";
 type RoundEndReason = "solved" | "both_solved" | "both_failed" | "time_up";
 
 export function pointsFor(remainingMs: number, roundMs: number, wrongSubmits: number) {
@@ -243,7 +244,7 @@ async function recordMatch(
   const p2User = room.player2UserId || null;
   const p1Won = winnerSocketId !== null && winnerSocketId === room.player1;
   const p2Won = winnerSocketId !== null && winnerSocketId === room.player2;
-  const rated = p1User !== null && p2User !== null && p1User !== p2User;
+  const rated = reason !== "admin" && p1User !== null && p2User !== null && p1User !== p2User;
   const changes: Record<string, number> = {};
 
   try {
@@ -287,6 +288,8 @@ async function recordMatch(
           mode: room.mode || "quick",
           player1Score: Number(room.score1 || 0),
           player2Score: Number(room.score2 || 0),
+          player1Language: room[`lang:${room.player1}`] || null,
+          player2Language: room[`lang:${room.player2}`] || null,
           player1RatingChange: p1Change,
           player2RatingChange: p2Change,
           startedAt: new Date(Number(room.startedAt)),
@@ -322,6 +325,13 @@ async function endBattle(io: Server, roomId: string, winnerId: string | null, re
   io.in(roomId).socketsLeave(roomId);
   console.log(`🏆 Battle ${roomId.slice(0, 8)} ended: ${reason}, winner ${winnerId ?? "none"} (${room.score1}-${room.score2} pts)`);
   return true;
+}
+
+// Admin "force end" for stuck battles: ends as a draw with no rating change
+export async function adminEndBattle(io: Server, roomId: string) {
+  const room = await redis.hgetall(roomKey(roomId));
+  if (room.status !== "in_progress") return false;
+  return endBattle(io, roomId, null, "admin");
 }
 
 export function registerBattle(io: Server, socket: Socket) {
@@ -387,6 +397,8 @@ export function registerBattle(io: Server, socket: Socket) {
         return;
       }
 
+      await redis.hset(roomKey(roomId), `lang:${socket.id}`, language); // for "favourite language" stats
+
       try {
         socket.emit("battle:submission_queued");
         socket.to(roomId).emit("battle:opponent_submitted", { playerId: socket.id });
@@ -441,6 +453,12 @@ export function registerBattle(io: Server, socket: Socket) {
       const room = await redis.hgetall(roomKey(roomId));
       if (room.status !== "in_progress" || (socket.id !== room.player1 && socket.id !== room.player2)) {
         socket.emit("battle:error", { message: "You can only run code during your battle" });
+        return;
+      }
+
+      const { count: runs } = await hit(`run:${socket.id}`, 60_000);
+      if (runs > 30) {
+        socket.emit("battle:error", { message: "Too many runs — wait a moment" });
         return;
       }
 

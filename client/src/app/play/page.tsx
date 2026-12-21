@@ -55,7 +55,7 @@ export default function PlayPage() {
       setPhase((p) => (p === "splash" ? p : "lobby"));
     };
     const onConnectError = (err: Error) => {
-      if (err.message === "Invalid or expired token") {
+      if (err.message === "Invalid or expired token" || err.message === "Account banned") {
         clearToken();
         setUser(null);
         s.connect();
