@@ -2,11 +2,12 @@ import { randomUUID } from "crypto";
 import type { Server, Socket } from "socket.io";
 import { redis } from "./lib/redis";
 import { hit } from "./lib/rateLimit";
+import { playerKey, playerSocketRoom } from "./lib/playerKey";
 import { isBattleMode, startBattle, type BattleMode } from "./battle/battle";
 import type { AuthUser } from "./auth/jwt";
 
 const queueKey = (mode: BattleMode) => `mm:queue:${mode}`;
-const ALL_QUEUES = [queueKey("quick"), queueKey("marathon")];
+export const ALL_QUEUES = [queueKey("quick"), queueKey("marathon")];
 const TTL_SECONDS = 60 * 60;
 
 // Runs atomically inside Redis: leave every queue, then either take a waiting
@@ -24,58 +25,81 @@ const JOIN_QUEUE_SCRIPT = `
   return false
 `;
 
+export interface Seat {
+  key: string;
+  name: string;
+  userId: string;
+}
+
+// Who this connection plays as: the account, or a guest with the chosen name
+export function seatFor(socket: Socket, guestName?: string): Seat {
+  const key = playerKey(socket);
+  const user = socket.data.user as AuthUser | undefined;
+  const name = user ? user.username : (guestName ?? "").trim().slice(0, 20) || `Guest-${key.slice(-4)}`;
+  return { key, name, userId: user?.id ?? "" };
+}
+
+export async function leaveQueues(key: string) {
+  for (const q of ALL_QUEUES) await redis.lrem(q, 0, key);
+}
+
+// Creates the battle room for two players (every tab of each player joins it) and starts the battle
+export async function createMatch(io: Server, a: Seat, b: Seat, mode: BattleMode, isPrivate = false) {
+  const roomId = randomUUID();
+  const players = [
+    { id: a.key, name: a.name },
+    { id: b.key, name: b.name },
+  ];
+
+  await redis.hset(`room:${roomId}`, {
+    status: "ready",
+    mode,
+    private: isPrivate ? "1" : "0",
+    player1: a.key,
+    player2: b.key,
+    player1Name: a.name,
+    player2Name: b.name,
+    player1UserId: a.userId,
+    player2UserId: b.userId,
+    createdAt: Date.now().toString(),
+  });
+
+  io.in([playerSocketRoom(a.key), playerSocketRoom(b.key)]).socketsJoin(roomId);
+  io.to(roomId).emit("match:found", { roomId, players, mode, private: isPrivate });
+  console.log(`⚔️  ${isPrivate ? "private " : ""}${mode} match: ${a.name} vs ${b.name} (room ${roomId.slice(0, 8)})`);
+
+  await startBattle(io, roomId, players, mode);
+}
+
 export function registerMatchmaking(io: Server, socket: Socket) {
+  const me = playerKey(socket);
+
   socket.on("queue:join", async (payload: { name?: string; mode?: string } = {}) => {
     try {
-      const { count } = await hit(`queue:${socket.id}`, 60_000);
+      const { count } = await hit(`queue:${me}`, 60_000);
       if (count > 20) {
         socket.emit("queue:error", { message: "Slow down — too many queue requests. Try again in a minute." });
         return;
       }
       const mode: BattleMode = isBattleMode(payload.mode) ? payload.mode : "quick";
-      const user = socket.data.user as AuthUser | undefined;
-      const guestName = (payload.name ?? "").trim().slice(0, 20) || `Guest-${socket.id.slice(0, 4)}`;
-      const name = user ? user.username : guestName;
+      const seat = seatFor(socket, payload.name);
 
-      await redis.hset(`player:${socket.id}`, { name, userId: user?.id ?? "" });
-      await redis.expire(`player:${socket.id}`, TTL_SECONDS);
+      await redis.hset(`player:${me}`, { name: seat.name, userId: seat.userId });
+      await redis.expire(`player:${me}`, TTL_SECONDS);
 
       const others = ALL_QUEUES.filter((q) => q !== queueKey(mode));
-      const opponentId = (await redis.eval(
-        JOIN_QUEUE_SCRIPT, 1 + others.length, queueKey(mode), ...others, socket.id
+      const opponentKey = (await redis.eval(
+        JOIN_QUEUE_SCRIPT, 1 + others.length, queueKey(mode), ...others, me
       )) as string | null;
 
-      if (!opponentId) {
+      if (!opponentKey) {
         socket.emit("queue:waiting", { message: "Looking for an opponent...", mode });
-        console.log(`⏳ ${name} is waiting in the ${mode} queue`);
+        console.log(`⏳ ${seat.name} is waiting in the ${mode} queue`);
         return;
       }
 
-      const opponent = await redis.hgetall(`player:${opponentId}`);
-      const opponentName = opponent.name || "Opponent";
-      const roomId = randomUUID();
-      const players = [
-        { id: opponentId, name: opponentName },
-        { id: socket.id, name },
-      ];
-
-      await redis.hset(`room:${roomId}`, {
-        status: "ready",
-        mode,
-        player1: opponentId,
-        player2: socket.id,
-        player1Name: opponentName,
-        player2Name: name,
-        player1UserId: opponent.userId ?? "",
-        player2UserId: user?.id ?? "",
-        createdAt: Date.now().toString(),
-      });
-
-      io.in([socket.id, opponentId]).socketsJoin(roomId);
-      io.to(roomId).emit("match:found", { roomId, players, mode });
-      console.log(`⚔️  ${mode} match: ${opponentName} vs ${name} (room ${roomId.slice(0, 8)})`);
-
-      await startBattle(io, roomId, players, mode);
+      const opponent = await redis.hgetall(`player:${opponentKey}`);
+      await createMatch(io, { key: opponentKey, name: opponent.name || "Opponent", userId: opponent.userId ?? "" }, seat, mode);
     } catch (err) {
       console.error("queue:join failed:", err);
       socket.emit("queue:error", { message: "Could not join the queue" });
@@ -83,12 +107,14 @@ export function registerMatchmaking(io: Server, socket: Socket) {
   });
 
   socket.on("queue:leave", async () => {
-    for (const q of ALL_QUEUES) await redis.lrem(q, 0, socket.id);
+    await leaveQueues(me);
     socket.emit("queue:left");
   });
 
   socket.on("disconnect", async () => {
-    for (const q of ALL_QUEUES) await redis.lrem(q, 0, socket.id);
-    await redis.del(`player:${socket.id}`);
+    // Only clean up when the player has no other tab open
+    if ((await io.in(playerSocketRoom(me)).fetchSockets()).length > 0) return;
+    await leaveQueues(me);
+    await redis.del(`player:${me}`);
   });
 }

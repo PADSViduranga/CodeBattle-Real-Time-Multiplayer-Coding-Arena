@@ -8,7 +8,10 @@ import { Button } from "@/components/ui/Button";
 import { SoundToggle } from "@/components/ui/SoundToggle";
 import { sfx } from "@/lib/sound";
 import { LANGUAGES, LANGUAGE_LABELS, setPreferredLanguage } from "@/lib/prefs";
-import type { BattleStart, JudgeResult, LanguageId, Progress, RoundEnd, RoundInfo, RoundSolved, RunOutput } from "@/lib/types";
+import type {
+  BattleStart, JudgeResult, LanguageId, Progress, ResumeState,
+  RoundEnd, RoundFailed, RoundInfo, RoundSolved, RunOutput,
+} from "@/lib/types";
 
 const VERDICT_LABEL: Record<string, string> = {
   passed: "Passed",
@@ -44,6 +47,18 @@ const formatTime = (ms: number) => {
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 };
 
+const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : "0");
+
+// Code typed this round is kept in the tab, so a refresh doesn't lose it
+function loadDraft(key: string): Record<LanguageId, string> | null {
+  try {
+    const saved = sessionStorage.getItem(key);
+    return saved ? (JSON.parse(saved) as Record<LanguageId, string>) : null;
+  } catch {
+    return null;
+  }
+}
+
 function MiniProgress({ name, progress, color, reverse }: { name: string; progress: Progress | null; color: string; reverse?: boolean }) {
   const pct = progress ? (progress.passed / progress.total) * 100 : 0;
   return (
@@ -76,18 +91,25 @@ interface BattleScreenProps {
   myId: string;
   socket: Socket;
   initialLanguage: LanguageId;
+  resume: ResumeState | null;
+  connected: boolean;
 }
 
-export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, initialLanguage }: BattleScreenProps) {
+export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, initialLanguage, resume, connected }: BattleScreenProps) {
   const me = battle.players.find((p) => p.id === myId);
   const rival = battle.players.find((p) => p.id !== myId);
   const rivalName = rival?.name ?? "Rival";
   const isMarathon = battle.totalRounds > 1;
   const myScore = scores[myId] ?? 0;
   const rivalScore = rival ? scores[rival.id] ?? 0 : 0;
+  const draftKey = `codebattle_draft:${battle.roomId}:${round.index}`;
+
+  // Answer state saved on the server for this round (only after a refresh)
+  const resumedFor = (index: number) =>
+    resume && resume.index === index ? resume : { solvedPoints: null, failedPenalty: null, attempted: false };
 
   const [language, setLanguage] = useState<LanguageId>(initialLanguage);
-  const [code, setCode] = useState<Record<LanguageId, string>>(round.problem.starterCode);
+  const [code, setCode] = useState<Record<LanguageId, string>>(() => loadDraft(draftKey) ?? round.problem.starterCode);
   const [customInput, setCustomInput] = useState(round.problem.examples[0]?.input ?? "");
   const [tab, setTab] = useState<"input" | "results">("input");
   const [submitting, setSubmitting] = useState(false);
@@ -97,15 +119,21 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
   const [myProgress, setMyProgress] = useState<Progress | null>(null);
   const [rivalProgress, setRivalProgress] = useState<Progress | null>(null);
   const [feed, setFeed] = useState<FeedItem[]>([]);
-  const [timeLeft, setTimeLeft] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [wrongCount, setWrongCount] = useState(0);
-  const [solvedPoints, setSolvedPoints] = useState<number | null>(null);
+  const [solvedPoints, setSolvedPoints] = useState<number | null>(() => resumedFor(round.index).solvedPoints);
+  const [failedPenalty, setFailedPenalty] = useState<number | null>(() => resumedFor(round.index).failedPenalty);
+  const [attempted, setAttempted] = useState(() => resumedFor(round.index).attempted);
+  const [rivalAwayUntil, setRivalAwayUntil] = useState<number | null>(null);
   const roundRef = useRef(round.index);
 
-  // New round: fresh problem, fresh editor and panels
-  useEffect(() => {
-    roundRef.current = round.index;
-    setCode(round.problem.starterCode);
+  // A new round started: reset this round's state during render, which is the
+  // pattern React recommends for adjusting state when a prop changes
+  const [shownRound, setShownRound] = useState(round.index);
+  if (shownRound !== round.index) {
+    const resumed = resumedFor(round.index);
+    setShownRound(round.index);
+    setCode(loadDraft(draftKey) ?? round.problem.starterCode);
     setCustomInput(round.problem.examples[0]?.input ?? "");
     setRunOutput(null);
     setLastResult(null);
@@ -114,22 +142,35 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
     setSubmitting(false);
     setRunning(false);
     setWrongCount(0);
-    setSolvedPoints(null);
+    setSolvedPoints(resumed.solvedPoints);
+    setFailedPenalty(resumed.failedPenalty);
+    setAttempted(resumed.attempted);
     setTab("input");
-  }, [round.index, round.problem]);
+  }
+
+  // Socket handlers read the current round through this ref
+  useEffect(() => {
+    roundRef.current = round.index;
+  }, [round.index]);
+
+  // The clock: everything time-based is calculated from `now`
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
-    const tick = () => setTimeLeft(Math.max(0, round.endsAt - Date.now()));
-    tick();
-    const id = setInterval(tick, 250);
-    return () => clearInterval(id);
-  }, [round.endsAt]);
+    try {
+      sessionStorage.setItem(draftKey, JSON.stringify(code));
+    } catch {
+      // no storage
+    }
+  }, [draftKey, code]);
 
   // Round-end sound only when nobody scored (solves already played their own sound)
   useEffect(() => {
     if (!roundEnd || roundEnd.isLast) return;
-    const earned = Object.values(roundEnd.roundPoints ?? {}).reduce((a, b) => a + b, 0);
-    if (earned === 0) sfx("fail");
+    if (roundEnd.reason !== "solved") sfx("fail");
   }, [roundEnd]);
 
   useEffect(() => {
@@ -173,11 +214,32 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
         addFeed(`${rivalName} solved it! +${r.points} points`, "rival");
       }
     };
+    const onRoundFailed = (r: RoundFailed) => {
+      if (r.index !== roundRef.current) return;
+      if (r.playerId === myId) {
+        setFailedPenalty(r.penalty);
+        addFeed(`Wrong answer! −${r.penalty} points. Waiting for ${rivalName}…`, "me");
+      } else {
+        sfx("pass");
+        addFeed(`${rivalName} got it wrong (−${r.penalty}). Your chance!`, "rival");
+      }
+    };
+    const onRivalGone = (e: { playerId: string; graceMs: number }) => {
+      if (e.playerId === myId) return;
+      setRivalAwayUntil(Date.now() + e.graceMs);
+      addFeed(`${rivalName} lost connection. Waiting ${Math.round(e.graceMs / 1000)}s for them…`, "info");
+    };
+    const onRivalBack = (e: { playerId: string }) => {
+      if (e.playerId === myId) return;
+      setRivalAwayUntil(null);
+      addFeed(`${rivalName} is back!`, "rival");
+    };
     const onRivalSubmitted = () => addFeed(`${rivalName} submitted code!`, "rival");
     const onRivalRan = () => addFeed(`${rivalName} is testing their code…`, "rival");
     const onError = (e: { message: string }) => {
       setSubmitting(false);
       setRunning(false);
+      if (e.message.startsWith("Submission failed")) setAttempted(false);
       addFeed(e.message, "info");
     };
 
@@ -186,6 +248,9 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
     socket.on("battle:run_result", onRunResult);
     socket.on("battle:progress", onProgress);
     socket.on("battle:round_solved", onRoundSolved);
+    socket.on("battle:round_failed", onRoundFailed);
+    socket.on("battle:opponent_disconnected", onRivalGone);
+    socket.on("battle:opponent_reconnected", onRivalBack);
     socket.on("battle:opponent_submitted", onRivalSubmitted);
     socket.on("battle:opponent_ran", onRivalRan);
     socket.on("battle:error", onError);
@@ -195,6 +260,9 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
       socket.off("battle:run_result", onRunResult);
       socket.off("battle:progress", onProgress);
       socket.off("battle:round_solved", onRoundSolved);
+      socket.off("battle:round_failed", onRoundFailed);
+      socket.off("battle:opponent_disconnected", onRivalGone);
+      socket.off("battle:opponent_reconnected", onRivalBack);
       socket.off("battle:opponent_submitted", onRivalSubmitted);
       socket.off("battle:opponent_ran", onRivalRan);
       socket.off("battle:error", onError);
@@ -209,6 +277,7 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
   const submit = () => {
     sfx("submit");
     setSubmitting(true);
+    if (isMarathon) setAttempted(true);
     socket.emit("battle:submit", { roomId: battle.roomId, language, code: code[language] });
   };
 
@@ -225,10 +294,10 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
     }
   };
 
-  // Same formula as the server: 100 → 10 over the round, -5 per wrong submit
-  const worth = timeLeft === null ? null
-    : Math.max(10, Math.round(10 + 90 * Math.min(1, timeLeft / (round.durationMs ?? battle.roundMs))) - 5 * wrongCount);
-  const lowTime = timeLeft !== null && timeLeft < (isMarathon ? 20_000 : 60_000);
+  const timeLeft = Math.max(0, round.endsAt - now);
+  // Same formula as the server: 100 → 10 over the round, −5 per wrong submit in Quick duel
+  const worth = Math.max(10, Math.round(10 + 90 * Math.min(1, timeLeft / (round.durationMs ?? battle.roundMs))) - 5 * wrongCount);
+  const lowTime = timeLeft < (isMarathon ? 20_000 : 60_000);
   const runStatus = runOutput
     ? runOutput.compileError ? "Compile error"
       : runOutput.timedOut ? "Too slow"
@@ -238,18 +307,19 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
   const runOk = runOutput?.exitCode === 0 && !runOutput.timedOut;
   const failedStderr = lastResult?.results.find((r) => r.stderr)?.stderr;
   const roundOver = roundEnd !== null && roundEnd.index === round.index;
-  const locked = roundOver || solvedPoints !== null;
+  const locked = roundOver || solvedPoints !== null || (isMarathon && attempted);
+  const rivalAwaySecs = rivalAwayUntil === null ? null : Math.max(0, Math.ceil((rivalAwayUntil - now) / 1000));
 
   const myRoundPts = roundEnd?.roundPoints?.[myId] ?? 0;
   const rivalRoundPts = rival ? roundEnd?.roundPoints?.[rival.id] ?? 0 : 0;
   const overlay = roundOver && roundEnd
-    ? roundEnd.winnerId === myId
-      ? { title: "You won this round!", bg: "bg-green" }
-      : roundEnd.winnerId
-        ? { title: `${rivalName} took this round`, bg: "bg-rival" }
-        : myRoundPts + rivalRoundPts > 0
-          ? { title: "Dead even!", bg: "bg-sun" }
-          : { title: "Time's up! Nobody solved it", bg: "bg-sun" }
+    ? roundEnd.reason === "both_failed"
+      ? { title: "Both got it wrong!", bg: "bg-sun" }
+      : roundEnd.reason === "time_up"
+        ? { title: "Time's up! Nobody solved it", bg: "bg-sun" }
+        : roundEnd.winnerId === myId
+          ? { title: "You won this round!", bg: "bg-green" }
+          : { title: `${rivalName} took this round`, bg: "bg-rival" }
     : null;
 
   return (
@@ -269,10 +339,10 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
               aria-label="Time left"
               className={`rounded-2xl border-[3px] border-ink px-5 py-1.5 font-code text-[30px] font-semibold shadow-chunky-sm ${lowTime ? "cb-pulse bg-rival" : "bg-sun"}`}
             >
-              {timeLeft === null ? "--:--" : formatTime(timeLeft)}
+              {formatTime(timeLeft)}
             </div>
-            <span className={`rounded-full border-2 border-ink px-2.5 text-xs font-extrabold ${solvedPoints !== null ? "bg-green" : "bg-white"}`}>
-              {solvedPoints !== null ? `Solved · +${solvedPoints} pts` : worth !== null ? `Solve now: ${worth} pts` : ""}
+            <span className={`rounded-full border-2 border-ink px-2.5 text-xs font-extrabold ${solvedPoints !== null ? "bg-green" : failedPenalty !== null ? "bg-rival" : "bg-white"}`}>
+              {solvedPoints !== null ? `Solved · +${solvedPoints} pts` : failedPenalty !== null ? `Wrong · −${failedPenalty} pts` : `Solve now: ${worth} pts`}
             </span>
           </div>
           <MiniProgress name={rivalName} progress={rivalProgress} color="bg-rival" reverse />
@@ -282,6 +352,17 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
           <Button variant="white" size="sm" onClick={forfeit}>Forfeit</Button>
         </div>
       </header>
+
+      {!connected && (
+        <div role="status" className="cb-pulse border-b-[3px] border-ink bg-sun px-6 py-2 text-center font-extrabold">
+          Connection lost. Reconnecting… your seat is saved for 20 seconds.
+        </div>
+      )}
+      {connected && rivalAwaySecs !== null && rivalAwaySecs > 0 && (
+        <div role="status" className="border-b-[3px] border-ink bg-rival-tint px-6 py-2 text-center font-extrabold">
+          {rivalName} lost connection. They have {rivalAwaySecs}s to come back, or you win.
+        </div>
+      )}
 
       <div className="flex flex-1 flex-wrap items-stretch gap-5 p-5">
         {/* Left: problem and live feed */}
@@ -341,7 +422,7 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
                 {running ? "Running…" : "▶ Run"}
               </Button>
               <Button size="sm" onClick={submit} disabled={submitting || locked}>
-                {solvedPoints !== null ? "Solved ✓" : submitting ? "Judging…" : "Submit"}
+                {solvedPoints !== null ? "Solved ✓" : failedPenalty !== null ? "Wrong ✗" : submitting ? "Judging…" : isMarathon && attempted ? "Answer sent" : "Submit"}
               </Button>
             </div>
           </div>
@@ -428,7 +509,7 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
           <div role="status" className={`cb-rise w-full max-w-[520px] rounded-[32px] border-4 border-ink p-10 text-center shadow-chunky-lg ${overlay.bg}`}>
             <div className="text-sm font-extrabold uppercase tracking-widest">Round {roundEnd.index + 1} of {battle.totalRounds}</div>
             <h2 className="mt-2 font-display text-[44px] font-bold leading-tight">{overlay.title}</h2>
-            <p className="mt-3 text-lg font-extrabold">You +{myRoundPts} · {rivalName} +{rivalRoundPts}</p>
+            <p className="mt-3 text-lg font-extrabold">You {signed(myRoundPts)} · {rivalName} {signed(rivalRoundPts)}</p>
             <p className="mt-1 font-display text-3xl font-bold">{myScore} – {rivalScore} pts</p>
             {roundEnd.carriedMs ? (
               <p className="mt-2 font-extrabold">+{formatTime(roundEnd.carriedMs)} carried to the next question ⏱</p>

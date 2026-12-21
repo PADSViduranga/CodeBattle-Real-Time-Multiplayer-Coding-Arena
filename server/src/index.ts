@@ -6,7 +6,9 @@ import { Server } from "socket.io";
 import { config } from "./config";
 import { redis } from "./lib/redis";
 import { registerMatchmaking } from "./matchmaking";
-import { registerBattle } from "./battle/battle";
+import { registerBattle, resumeBattle } from "./battle/battle";
+import { registerFriends } from "./friends";
+import { assignPlayerKey, playerKey, playerSocketRoom } from "./lib/playerKey";
 import { startSubmissionWorker } from "./queue/worker";
 import { authRouter } from "./auth/routes";
 import { verifyToken, type AuthUser } from "./auth/jwt";
@@ -88,18 +90,27 @@ io.use(async (socket, next) => {
   next();
 });
 
+// Every connection gets a stable player id (see lib/playerKey.ts)
+io.use((socket, next) => {
+  assignPlayerKey(socket);
+  next();
+});
+
 io.on("connection", (socket) => {
+  void socket.join(playerSocketRoom(playerKey(socket)));
   const who = socket.data.user ? `user ${socket.data.user.username}` : "guest";
   console.log(`🔌 Connected: ${socket.id} (${who})`);
 
   socket.emit("welcome", {
     message: "Connected to Code Battle server",
-    id: socket.id,
+    id: playerKey(socket),
     user: socket.data.user ?? null,
   });
 
   registerMatchmaking(io, socket);
   registerBattle(io, socket);
+  registerFriends(io, socket);
+  void resumeBattle(socket);
 
   socket.on("disconnect", (reason) => {
     console.log(`❌ Disconnected: ${socket.id} (${reason})`);

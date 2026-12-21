@@ -7,6 +7,7 @@ import { AuthForm } from "@/components/AuthForm";
 import { Mascot } from "@/components/ui/Mascot";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { FriendCard } from "@/components/FriendCard";
 import { fetchLeaderboard, fetchMyMatches } from "@/lib/stats";
 import { LANGUAGES, LANGUAGE_LABELS, MODES_LIST, MODE_INFO } from "@/lib/prefs";
 import type { BattleMode, LanguageId, LeaderboardEntry, MatchHistoryItem, User } from "@/lib/types";
@@ -21,6 +22,9 @@ interface LobbyProps {
   onGuestName: (name: string) => void;
   onLanguage: (language: LanguageId) => void;
   onFindMatch: () => void;
+  onCreateRoom: () => void;
+  onJoinRoom: (code: string) => void;
+  roomError: string | null;
   onLoggedIn: (user: User) => void;
   onLogout: () => void;
 }
@@ -39,7 +43,7 @@ const SwordsIcon = () => (
 );
 
 export function Lobby(props: LobbyProps) {
-  const { connected, user, language, mode, onMode, guestName, onGuestName, onLanguage, onFindMatch, onLoggedIn, onLogout } = props;
+  const { connected, user, language, mode, onMode, guestName, onGuestName, onLanguage, onFindMatch, onCreateRoom, onJoinRoom, roomError, onLoggedIn, onLogout } = props;
   const [recent, setRecent] = useState<MatchHistoryItem[]>([]);
   const [top, setTop] = useState<LeaderboardEntry[]>([]);
 
@@ -108,6 +112,8 @@ export function Lobby(props: LobbyProps) {
               </Button>
             </div>
           </Card>
+
+          <FriendCard connected={connected} mode={mode} onCreate={onCreateRoom} onJoin={onJoinRoom} error={roomError} />
 
           {/* Recent matches or login */}
           {user ? (

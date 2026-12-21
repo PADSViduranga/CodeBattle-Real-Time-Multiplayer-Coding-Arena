@@ -41,7 +41,8 @@ function UsernameSection({ user, onChanged }: { user: User; onChanged: (u: User)
   const [status, setStatus] = useState<Status>(null);
   const changedAt = user.usernameChangedAt ? new Date(user.usernameChangedAt).getTime() : 0;
   const nextAllowed = changedAt + COOLDOWN_MS;
-  const locked = changedAt > 0 && nextAllowed > Date.now();
+  const [now] = useState(() => Date.now());
+  const locked = changedAt > 0 && nextAllowed > now;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

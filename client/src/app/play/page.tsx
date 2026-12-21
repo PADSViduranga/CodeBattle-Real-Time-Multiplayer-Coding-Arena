@@ -1,58 +1,79 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
-import { getSocket, reconnectSocket } from "@/lib/socket";
+import { getPlayerId, getSocket, reconnectSocket } from "@/lib/socket";
 import { clearToken, fetchMe } from "@/lib/auth";
 import { getPreferredLanguage, getPreferredMode, setPreferredLanguage, setPreferredMode } from "@/lib/prefs";
 import { sfx } from "@/lib/sound";
-import type { BattleEnd, BattleMode, BattleStart, LanguageId, RoundEnd, RoundFailed, RoundInfo, RoundSolved, RoundStart, User } from "@/lib/types";
+import type {
+  BattleEnd, BattleMode, BattleResume, BattleStart, LanguageId, ResumeState,
+  RoundEnd, RoundFailed, RoundInfo, RoundSolved, RoundStart, User,
+} from "@/lib/types";
 import { Splash } from "@/components/Splash";
 import { Lobby } from "@/components/Lobby";
 import { Searching } from "@/components/Searching";
+import { FriendRoom } from "@/components/FriendRoom";
 import { VersusIntro } from "@/components/VersusIntro";
 import { BattleScreen } from "@/components/BattleScreen";
 import { ResultScreen } from "@/components/ResultScreen";
 
-type Phase = "splash" | "lobby" | "queued" | "versus" | "battle" | "ended";
+type Phase = "splash" | "lobby" | "queued" | "hosting" | "versus" | "battle" | "ended";
 
 export default function PlayPage() {
-  const [socket, setSocket] = useState<Socket | null>(null);
-  const [connected, setConnected] = useState(false);
-  const [myId, setMyId] = useState<string | null>(null);
+  // One shared connection, created in the browser only (the first screen is the splash,
+  // so nothing below depends on it during server rendering)
+  const [socket] = useState<Socket | null>(() => (typeof window === "undefined" ? null : getSocket()));
+  const [connected, setConnected] = useState(() => socket?.connected ?? false);
+  const [myId, setMyId] = useState<string | null>(() => (socket?.connected ? getPlayerId() : null));
   const [user, setUser] = useState<User | null>(null);
   const [phase, setPhase] = useState<Phase>("splash");
   const [splashTimedOut, setSplashTimedOut] = useState(false);
-  const [language, setLanguage] = useState<LanguageId>("python");
-  const [mode, setMode] = useState<BattleMode>("quick");
+  const [language, setLanguage] = useState<LanguageId>(getPreferredLanguage);
+  const [mode, setMode] = useState<BattleMode>(getPreferredMode);
   const [guestName, setGuestName] = useState("");
   const [battle, setBattle] = useState<BattleStart | null>(null);
   const [round, setRound] = useState<RoundInfo | null>(null);
   const [scores, setScores] = useState<Record<string, number>>({});
   const [roundEnd, setRoundEnd] = useState<RoundEnd | null>(null);
   const [end, setEnd] = useState<BattleEnd | null>(null);
+  const [resume, setResume] = useState<ResumeState | null>(null);
+  const [hostCode, setHostCode] = useState<string | null>(null);
+  const [hostExpiresAt, setHostExpiresAt] = useState(0);
+  const [roomError, setRoomError] = useState<string | null>(null);
+  const pendingJoin = useRef<string | null>(null);
 
   useEffect(() => {
     void fetchMe().then(setUser);
-    setLanguage(getPreferredLanguage());
-    setMode(getPreferredMode());
     // Don't keep people on the splash forever if the server is down
     const t = setTimeout(() => setSplashTimedOut(true), 5000);
     return () => clearTimeout(t);
   }, []);
 
   useEffect(() => {
-    const s = getSocket();
-    setSocket(s);
+    if (!socket) return;
+    const s = socket;
 
-    const onConnect = () => {
-      setConnected(true);
-      setMyId(s.id ?? null);
+    // An invite link looks like /play?join=K7QX2M: join as soon as we're connected
+    pendingJoin.current = new URLSearchParams(window.location.search).get("join")?.toUpperCase() ?? null;
+    const joinPending = () => {
+      const code = pendingJoin.current;
+      if (!code) return;
+      pendingJoin.current = null;
+      s.emit("room:join", { code });
+      window.history.replaceState(null, "", "/play");
+    };
+
+    const onConnect = () => setConnected(true);
+    // The server tells us our player id, which stays the same after a refresh
+    const onWelcome = (w: { id: string }) => {
+      setMyId(w.id);
+      joinPending();
     };
     const onDisconnect = () => {
       setConnected(false);
-      setBattle(null);
-      setPhase((p) => (p === "splash" ? p : "lobby"));
+      // In a battle the server keeps our seat for 20 seconds, so stay on the battle screen
+      setPhase((p) => (p === "battle" || p === "versus" || p === "splash" || p === "ended" ? p : "lobby"));
     };
     const onConnectError = (err: Error) => {
       if (err.message === "Invalid or expired token" || err.message === "Account banned") {
@@ -68,7 +89,28 @@ export default function PlayPage() {
       setScores({});
       setRoundEnd(null);
       setEnd(null);
+      setResume(null);
+      setHostCode(null);
       setPhase("versus");
+    };
+    const onResume = (r: BattleResume) => {
+      setBattle(r.battle);
+      setRound(r.battle.round);
+      setScores(r.scores);
+      setRoundEnd(null);
+      setEnd(null);
+      setResume({ index: r.battle.round.index, ...r.me });
+      setPhase("battle");
+    };
+    const onRoomCreated = (r: { code: string; expiresAt: number }) => {
+      setHostCode(r.code);
+      setHostExpiresAt(r.expiresAt);
+      setRoomError(null);
+      setPhase("hosting");
+    };
+    const onRoomError = (e: { message: string }) => {
+      setRoomError(e.message);
+      setPhase((p) => (p === "hosting" ? "lobby" : p));
     };
     const onRoundSolved = (r: RoundSolved) => setScores(r.scores);
     const onRoundFailed = (r: RoundFailed) => setScores(r.scores);
@@ -89,30 +131,38 @@ export default function PlayPage() {
       void fetchMe().then(setUser);
     };
 
-    if (s.connected) onConnect();
     s.on("connect", onConnect);
+    s.on("welcome", onWelcome);
     s.on("disconnect", onDisconnect);
     s.on("connect_error", onConnectError);
     s.on("queue:waiting", onWaiting);
+    s.on("room:created", onRoomCreated);
+    s.on("room:error", onRoomError);
     s.on("battle:start", onStart);
+    s.on("battle:resume", onResume);
     s.on("battle:round_solved", onRoundSolved);
     s.on("battle:round_failed", onRoundFailed);
     s.on("battle:round_end", onRoundEnd);
     s.on("battle:round_start", onRoundStart);
     s.on("battle:end", onEnd);
+    if (s.connected) joinPending();
     return () => {
       s.off("connect", onConnect);
+      s.off("welcome", onWelcome);
       s.off("disconnect", onDisconnect);
       s.off("connect_error", onConnectError);
       s.off("queue:waiting", onWaiting);
+      s.off("room:created", onRoomCreated);
+      s.off("room:error", onRoomError);
       s.off("battle:start", onStart);
+      s.off("battle:resume", onResume);
       s.off("battle:round_solved", onRoundSolved);
-    s.off("battle:round_failed", onRoundFailed);
+      s.off("battle:round_failed", onRoundFailed);
       s.off("battle:round_end", onRoundEnd);
       s.off("battle:round_start", onRoundStart);
       s.off("battle:end", onEnd);
     };
-  }, []);
+  }, [socket]);
 
   const finishSplash = useCallback(() => setPhase("lobby"), []);
   const startBattle = useCallback(() => setPhase("battle"), []);
@@ -139,6 +189,7 @@ export default function PlayPage() {
   };
 
   const findMatch = () => {
+    setRoomError(null);
     socket?.emit("queue:join", { name: guestName, mode });
     setPhase("queued");
   };
@@ -148,12 +199,32 @@ export default function PlayPage() {
     setPhase("lobby");
   };
 
+  const createRoom = () => {
+    setRoomError(null);
+    socket?.emit("room:create", { name: guestName, mode });
+  };
+
+  const joinRoom = (code: string) => {
+    setRoomError(null);
+    socket?.emit("room:join", { code, name: guestName });
+  };
+
+  const cancelRoom = () => {
+    socket?.emit("room:cancel");
+    setHostCode(null);
+    setPhase("lobby");
+  };
+
   if (phase === "splash") {
     return <Splash ready={connected || splashTimedOut} onDone={finishSplash} />;
   }
 
   if (phase === "queued") {
     return <Searching user={user} guestName={guestName} language={language} mode={mode} onCancel={cancel} />;
+  }
+
+  if (phase === "hosting" && hostCode) {
+    return <FriendRoom code={hostCode} expiresAt={hostExpiresAt} mode={mode} onCancel={cancelRoom} />;
   }
 
   if (phase === "versus" && battle && myId) {
@@ -171,6 +242,8 @@ export default function PlayPage() {
         myId={myId}
         socket={socket}
         initialLanguage={language}
+        resume={resume}
+        connected={connected}
       />
     );
   }
@@ -187,11 +260,13 @@ export default function PlayPage() {
         rivalName={battle?.players.find((p) => p.id !== myId)?.name}
         myScore={myId ? scores[myId] ?? 0 : 0}
         rivalScore={rivalId ? scores[rivalId] ?? 0 : 0}
+        friendly={battle?.private ?? false}
         onPlayAgain={() => {
           setBattle(null);
           setRound(null);
           setEnd(null);
           setRoundEnd(null);
+          setResume(null);
           setPhase("lobby");
         }}
       />
@@ -209,6 +284,9 @@ export default function PlayPage() {
       onLanguage={chooseLanguage}
       onMode={chooseMode}
       onFindMatch={findMatch}
+      onCreateRoom={createRoom}
+      onJoinRoom={joinRoom}
+      roomError={roomError}
       onLoggedIn={handleLoggedIn}
       onLogout={logout}
     />

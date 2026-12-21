@@ -181,8 +181,10 @@ export function ProblemsTab() {
   }, []);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    listProblems()
+      .then(setList)
+      .catch((e) => setStatus({ kind: "error", text: errorText(e) }));
+  }, []);
 
   const run = async (fn: () => Promise<{ message: string }>) => {
     setStatus(null);

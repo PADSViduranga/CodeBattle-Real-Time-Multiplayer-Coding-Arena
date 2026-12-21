@@ -32,11 +32,19 @@ export function MatchesTab() {
   }, []);
 
   useEffect(() => {
-    void loadLive();
-    void loadRecent(0);
-    const id = setInterval(() => void loadLive(), 5000);
+    const onError = (e: unknown) => setStatus({ kind: "error", text: errorText(e) });
+    const refreshLive = () =>
+      listLive()
+        .then((battles) => {
+          setLive(battles);
+          setNow(Date.now());
+        })
+        .catch(onError);
+    void refreshLive();
+    listMatches(0).then(setRecent).catch(onError);
+    const id = setInterval(() => void refreshLive(), 5000);
     return () => clearInterval(id);
-  }, [loadLive, loadRecent]);
+  }, []);
 
   const end = async (b: LiveBattle) => {
     if (!window.confirm(`End ${b.player1} vs ${b.player2} now? It becomes a draw with no rating change.`)) return;

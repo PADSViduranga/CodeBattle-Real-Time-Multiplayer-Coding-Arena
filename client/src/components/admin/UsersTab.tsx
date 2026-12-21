@@ -23,8 +23,10 @@ export function UsersTab({ me }: { me: User }) {
   }, []);
 
   useEffect(() => {
-    void load("", 0);
-  }, [load]);
+    searchUsers("", 0)
+      .then(setRows)
+      .catch((e) => setStatus({ kind: "error", text: errorText(e) }));
+  }, []);
 
   const act = async (u: AdminUser, action: UserAction) => {
     let reason: string | undefined;

@@ -32,6 +32,7 @@ export interface BattleStart {
   roomId: string;
   players: Player[];
   mode: BattleMode;
+  private?: boolean;
   totalRounds: number;
   roundMs: number;
   round: RoundInfo;
@@ -186,4 +187,19 @@ export interface Profile {
   };
   ratingHistory: { at: string; rating: number }[];
   recent: ProfileMatch[];
+}
+
+// This round's answer state, restored after a refresh
+export interface ResumeState {
+  index: number;
+  solvedPoints: number | null;
+  failedPenalty: number | null;
+  attempted: boolean;
+}
+
+export interface BattleResume {
+  battle: BattleStart;
+  scores: Record<string, number>;
+  me: Omit<ResumeState, "index">;
+  roundOver: boolean;
 }
