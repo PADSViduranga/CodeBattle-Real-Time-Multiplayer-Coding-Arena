@@ -27,6 +27,7 @@ const TTL_SECONDS = 2 * 60 * 60;
 const MAX_POINTS = 100;
 const MIN_POINTS = 10;
 const WRONG_PENALTY = 5;
+const WRONG_ANSWER_PENALTY = 20; // marathon: one answer per question, a wrong one costs points
 
 const roomKey = (roomId: string) => `room:${roomId}`;
 const playerRoomKey = (socketId: string) => `player-room:${socketId}`;
@@ -38,7 +39,7 @@ export interface BattlePlayer {
 }
 
 type EndReason = "solved" | "time_up" | "forfeit" | "rounds";
-type RoundEndReason = "solved" | "both_solved" | "time_up";
+type RoundEndReason = "solved" | "both_solved" | "both_failed" | "time_up";
 
 export function pointsFor(remainingMs: number, roundMs: number, wrongSubmits: number) {
   const share = Math.max(0, Math.min(1, remainingMs / roundMs));
@@ -55,6 +56,17 @@ const AWARD_SCRIPT = `
   if redis.call("HSETNX", key, "r" .. round .. ":solved:" .. player, points) == 0 then return -1 end
   redis.call("HINCRBY", key, field, points)
   return tonumber(points)
+`;
+
+// Runs atomically in Redis: take points off for a wrong answer, only while
+// the round is open and current, and only once per player per round.
+const PENALTY_SCRIPT = `
+  local key, round, player, penalty, field = KEYS[1], ARGV[1], ARGV[2], ARGV[3], ARGV[4]
+  if redis.call("HEXISTS", key, "round" .. round .. "Done") == 1 then return -1 end
+  if redis.call("HGET", key, "round") ~= round then return -1 end
+  if redis.call("HSETNX", key, "r" .. round .. ":failed:" .. player, penalty) == 0 then return -1 end
+  redis.call("HINCRBY", key, field, -tonumber(penalty))
+  return tonumber(penalty)
 `;
 
 function setTimer(roomId: string, fn: () => void, ms: number) {
@@ -76,8 +88,8 @@ function scoresOf(room: Record<string, string>): Record<string, number> {
 
 function roundPointsOf(room: Record<string, string>, index: number): Record<string, number> {
   return {
-    [room.player1]: Number(room[`r${index}:solved:${room.player1}`] || 0),
-    [room.player2]: Number(room[`r${index}:solved:${room.player2}`] || 0),
+    [room.player1]: Number(room[`r${index}:solved:${room.player1}`] || 0) - Number(room[`r${index}:failed:${room.player1}`] || 0),
+    [room.player2]: Number(room[`r${index}:solved:${room.player2}`] || 0) - Number(room[`r${index}:failed:${room.player2}`] || 0),
   };
 }
 
@@ -91,12 +103,21 @@ async function beginRound(io: Server, roomId: string, index: number) {
   if (!problem) throw new Error(`Problem ${ids[index]} not found`);
 
   const mode: BattleMode = isBattleMode(room.mode) ? room.mode : "quick";
-  const endsAt = Date.now() + MODES[mode].roundMs;
+  // Base time plus whatever was left over from earlier questions
+  const bonusMs = Number(room.bankMs || 0);
+  const durationMs = MODES[mode].roundMs + bonusMs;
+  const endsAt = Date.now() + durationMs;
 
-  await redis.hset(roomKey(roomId), { round: String(index), problemId: problem.id, roundEndsAt: String(endsAt) });
-  setTimer(roomId, () => void finishRound(io, roomId, index, "time_up"), MODES[mode].roundMs);
+  await redis.hset(roomKey(roomId), {
+    round: String(index),
+    problemId: problem.id,
+    roundEndsAt: String(endsAt),
+    roundDurationMs: String(durationMs),
+    bankMs: "0",
+  });
+  setTimer(roomId, () => void finishRound(io, roomId, index, "time_up"), durationMs);
 
-  return { index, problem: toPublicProblem(problem), endsAt };
+  return { index, problem: toPublicProblem(problem), endsAt, durationMs, bonusMs };
 }
 
 export async function startBattle(io: Server, roomId: string, players: BattlePlayer[], mode: BattleMode) {
@@ -136,7 +157,7 @@ async function awardSolve(io: Server, roomId: string, index: number, playerId: s
   const mode: BattleMode = isBattleMode(room.mode) ? room.mode : "quick";
   const remaining = Number(room.roundEndsAt) - submittedAt;
   const wrong = Number(room[`r${index}:wrong:${playerId}`] || 0);
-  const points = pointsFor(remaining, MODES[mode].roundMs, wrong);
+  const points = pointsFor(remaining, Number(room.roundDurationMs) || MODES[mode].roundMs, wrong);
   const field = playerId === room.player1 ? "score1" : "score2";
 
   const awarded = Number(
@@ -147,9 +168,26 @@ async function awardSolve(io: Server, roomId: string, index: number, playerId: s
   const after = await redis.hgetall(roomKey(roomId));
   io.to(roomId).emit("battle:round_solved", { roomId, index, playerId, points: awarded, scores: scoresOf(after) });
 
-  const bothSolved = Boolean(after[`r${index}:solved:${after.player1}`] && after[`r${index}:solved:${after.player2}`]);
-  if (mode === "quick") await finishRound(io, roomId, index, "solved");
-  else if (bothSolved) await finishRound(io, roomId, index, "both_solved");
+  // First correct answer wins the round straight away
+  await finishRound(io, roomId, index, "solved");
+}
+
+async function penalizeWrong(io: Server, roomId: string, index: number, playerId: string) {
+  const room = await redis.hgetall(roomKey(roomId));
+  if (room.status !== "in_progress") return;
+
+  const field = playerId === room.player1 ? "score1" : "score2";
+  const taken = Number(
+    await redis.eval(PENALTY_SCRIPT, 1, roomKey(roomId), String(index), playerId, String(WRONG_ANSWER_PENALTY), field)
+  );
+  if (taken < 0) return;
+
+  const after = await redis.hgetall(roomKey(roomId));
+  io.to(roomId).emit("battle:round_failed", { roomId, index, playerId, penalty: taken, scores: scoresOf(after) });
+
+  // Both players used their answer and nobody got it → next question
+  const bothFailed = Boolean(after[`r${index}:failed:${after.player1}`] && after[`r${index}:failed:${after.player2}`]);
+  if (bothFailed) await finishRound(io, roomId, index, "both_failed");
 }
 
 async function finishRound(io: Server, roomId: string, index: number, reason: RoundEndReason) {
@@ -161,6 +199,10 @@ async function finishRound(io: Server, roomId: string, index: number, reason: Ro
   if (room.status !== "in_progress") return;
   clearTimer(roomId);
 
+  // Finished early? The leftover time is added to the next question
+  const carriedMs = reason === "time_up" ? 0 : Math.max(0, Number(room.roundEndsAt) - Date.now());
+  if (carriedMs > 0) await redis.hset(roomKey(roomId), "bankMs", String(carriedMs));
+
   const roundPoints = roundPointsOf(room, index);
   const p1 = roundPoints[room.player1];
   const p2 = roundPoints[room.player2];
@@ -169,7 +211,7 @@ async function finishRound(io: Server, roomId: string, index: number, reason: Ro
   const total = Number(room.totalRounds || 1);
   const isLast = index + 1 >= total;
 
-  io.to(roomId).emit("battle:round_end", { roomId, index, winnerId, reason, roundPoints, scores, isLast });
+  io.to(roomId).emit("battle:round_end", { roomId, index, winnerId, reason, roundPoints, scores, isLast, carriedMs });
 
   if (isLast) {
     const s1 = scores[room.player1];
@@ -309,6 +351,12 @@ export function registerBattle(io: Server, socket: Socket) {
 
       const roundIndex = room.round;
       const submittedAt = Date.now(); // points count from Submit, not from queue time
+      const isMarathon = room.mode === "marathon";
+      const triedField = `r${roundIndex}:tried:${socket.id}`;
+      if (isMarathon && room[triedField]) {
+        socket.emit("battle:error", { message: "You already used your answer for this question — wait for the next one" });
+        return;
+      }
       if (room[`round${roundIndex}Done`]) {
         socket.emit("battle:error", { message: "This round is over — next question coming up!" });
         return;
@@ -329,6 +377,13 @@ export function registerBattle(io: Server, socket: Socket) {
       const gotLock = await redis.set(lockKey, "1", "EX", 30, "NX");
       if (!gotLock) {
         socket.emit("battle:error", { message: "Wait for your previous submission to finish" });
+        return;
+      }
+
+      // Marathon: claim this player's one answer atomically
+      if (isMarathon && !(await redis.hsetnx(roomKey(roomId), triedField, "1"))) {
+        await redis.del(lockKey);
+        socket.emit("battle:error", { message: "You already used your answer for this question — wait for the next one" });
         return;
       }
 
@@ -357,11 +412,14 @@ export function registerBattle(io: Server, socket: Socket) {
         const index = Number(roundIndex);
         if (result.passed === result.total) {
           await awardSolve(io, roomId, index, socket.id, submittedAt);
+        } else if (isMarathon) {
+          await penalizeWrong(io, roomId, index, socket.id);
         } else {
           await redis.hincrby(roomKey(roomId), `r${index}:wrong:${socket.id}`, 1);
         }
       } catch (err) {
         console.error("battle:submit failed:", err);
+        if (isMarathon) await redis.hdel(roomKey(roomId), triedField); // not the player's fault: give the answer back
         socket.emit("battle:error", { message: "Submission failed, please try again" });
       } finally {
         await redis.del(lockKey);

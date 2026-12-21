@@ -24,6 +24,8 @@ export interface RoundInfo {
   index: number; // 0-based
   problem: PublicProblem;
   endsAt: number;
+  durationMs?: number; // base time + bonus
+  bonusMs?: number;    // leftover time carried from earlier questions
 }
 
 export interface BattleStart {
@@ -49,14 +51,23 @@ export interface RoundSolved {
   scores: Record<string, number>;
 }
 
+export interface RoundFailed {
+  roomId: string;
+  index: number;
+  playerId: string;
+  penalty: number;
+  scores: Record<string, number>;
+}
+
 export interface RoundEnd {
   roomId: string;
   index: number;
   winnerId: string | null;
-  reason: "solved" | "both_solved" | "time_up";
+  reason: "solved" | "both_solved" | "both_failed" | "time_up";
   roundPoints: Record<string, number>;
   scores: Record<string, number>;
   isLast: boolean;
+  carriedMs?: number; // leftover time going to the next question
 }
 
 export type Verdict =

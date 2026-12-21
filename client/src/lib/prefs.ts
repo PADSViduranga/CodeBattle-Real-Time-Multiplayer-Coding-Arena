@@ -35,7 +35,7 @@ const MODE_KEY = "codebattle_mode";
 
 export const MODE_INFO: Record<BattleMode, { label: string; detail: string }> = {
   quick: { label: "Quick duel", detail: "1 question · 10 min" },
-  marathon: { label: "Marathon", detail: "10 rounds · points for speed" },
+  marathon: { label: "Marathon", detail: "10 rounds · 1 answer each" },
 };
 
 export const MODES_LIST = Object.keys(MODE_INFO) as BattleMode[];

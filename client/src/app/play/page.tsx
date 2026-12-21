@@ -6,7 +6,7 @@ import { getSocket, reconnectSocket } from "@/lib/socket";
 import { clearToken, fetchMe } from "@/lib/auth";
 import { getPreferredLanguage, getPreferredMode, setPreferredLanguage, setPreferredMode } from "@/lib/prefs";
 import { sfx } from "@/lib/sound";
-import type { BattleEnd, BattleMode, BattleStart, LanguageId, RoundEnd, RoundInfo, RoundSolved, RoundStart, User } from "@/lib/types";
+import type { BattleEnd, BattleMode, BattleStart, LanguageId, RoundEnd, RoundFailed, RoundInfo, RoundSolved, RoundStart, User } from "@/lib/types";
 import { Splash } from "@/components/Splash";
 import { Lobby } from "@/components/Lobby";
 import { Searching } from "@/components/Searching";
@@ -71,6 +71,7 @@ export default function PlayPage() {
       setPhase("versus");
     };
     const onRoundSolved = (r: RoundSolved) => setScores(r.scores);
+    const onRoundFailed = (r: RoundFailed) => setScores(r.scores);
     const onRoundEnd = (e: RoundEnd) => {
       setRoundEnd(e);
       setScores(e.scores);
@@ -95,6 +96,7 @@ export default function PlayPage() {
     s.on("queue:waiting", onWaiting);
     s.on("battle:start", onStart);
     s.on("battle:round_solved", onRoundSolved);
+    s.on("battle:round_failed", onRoundFailed);
     s.on("battle:round_end", onRoundEnd);
     s.on("battle:round_start", onRoundStart);
     s.on("battle:end", onEnd);
@@ -105,6 +107,7 @@ export default function PlayPage() {
       s.off("queue:waiting", onWaiting);
       s.off("battle:start", onStart);
       s.off("battle:round_solved", onRoundSolved);
+    s.off("battle:round_failed", onRoundFailed);
       s.off("battle:round_end", onRoundEnd);
       s.off("battle:round_start", onRoundStart);
       s.off("battle:end", onEnd);

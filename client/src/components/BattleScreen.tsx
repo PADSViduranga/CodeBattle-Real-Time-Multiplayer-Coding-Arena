@@ -227,7 +227,7 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
 
   // Same formula as the server: 100 → 10 over the round, -5 per wrong submit
   const worth = timeLeft === null ? null
-    : Math.max(10, Math.round(10 + 90 * Math.min(1, timeLeft / battle.roundMs)) - 5 * wrongCount);
+    : Math.max(10, Math.round(10 + 90 * Math.min(1, timeLeft / (round.durationMs ?? battle.roundMs))) - 5 * wrongCount);
   const lowTime = timeLeft !== null && timeLeft < (isMarathon ? 20_000 : 60_000);
   const runStatus = runOutput
     ? runOutput.compileError ? "Compile error"
@@ -289,7 +289,7 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
           <section className="rounded-3xl border-[3px] border-ink bg-white p-6 shadow-chunky">
             {isMarathon && (
               <div className="mb-2 text-sm font-extrabold uppercase tracking-wider text-muted">
-                Question {round.index + 1} of {battle.totalRounds}
+                Question {round.index + 1} of {battle.totalRounds}{round.bonusMs ? ` · +${formatTime(round.bonusMs)} bonus time` : ""}
               </div>
             )}
             <div className="flex items-start justify-between gap-3">
@@ -430,6 +430,9 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
             <h2 className="mt-2 font-display text-[44px] font-bold leading-tight">{overlay.title}</h2>
             <p className="mt-3 text-lg font-extrabold">You +{myRoundPts} · {rivalName} +{rivalRoundPts}</p>
             <p className="mt-1 font-display text-3xl font-bold">{myScore} – {rivalScore} pts</p>
+            {roundEnd.carriedMs ? (
+              <p className="mt-2 font-extrabold">+{formatTime(roundEnd.carriedMs)} carried to the next question ⏱</p>
+            ) : null}
             <p className="cb-pulse mt-4 font-extrabold">Next question coming up…</p>
           </div>
         </div>
