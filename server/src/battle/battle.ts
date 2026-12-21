@@ -2,6 +2,7 @@ import type { Server, Socket } from "socket.io";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { redis } from "../lib/redis";
 import { hit } from "../lib/rateLimit";
+import { playerKey, playerSocketRoom } from "../lib/playerKey";
 import { db } from "../db";
 import { matches, users } from "../db/schema";
 import { getProblemById, getRandomProblems } from "../db/problemsRepo";
@@ -33,6 +34,16 @@ const WRONG_ANSWER_PENALTY = 20; // marathon: one answer per question, a wrong o
 const roomKey = (roomId: string) => `room:${roomId}`;
 const playerRoomKey = (socketId: string) => `player-room:${socketId}`;
 const timers = new Map<string, NodeJS.Timeout>();
+
+// A player who drops out gets this long to come back before it counts as a forfeit
+const GRACE_MS = 20_000;
+const graceTimers = new Map<string, NodeJS.Timeout>();
+
+function clearGrace(key: string | undefined) {
+  if (!key) return;
+  clearTimeout(graceTimers.get(key));
+  graceTimers.delete(key);
+}
 
 export interface BattlePlayer {
   id: string;
@@ -147,7 +158,8 @@ export async function startBattle(io: Server, roomId: string, players: BattlePla
   const round = await beginRound(io, roomId, 0);
   if (!round) return;
 
-  io.to(roomId).emit("battle:start", { roomId, players, mode, totalRounds: cfg.rounds, roundMs: cfg.roundMs, round });
+  const isPrivate = (await redis.hget(roomKey(roomId), "private")) === "1";
+  io.to(roomId).emit("battle:start", { roomId, players, mode, private: isPrivate, totalRounds: cfg.rounds, roundMs: cfg.roundMs, round });
   console.log(`🏁 ${mode} battle started in room ${roomId.slice(0, 8)} (${cfg.rounds} round${cfg.rounds > 1 ? "s" : ""})`);
 }
 
@@ -244,7 +256,7 @@ async function recordMatch(
   const p2User = room.player2UserId || null;
   const p1Won = winnerSocketId !== null && winnerSocketId === room.player1;
   const p2Won = winnerSocketId !== null && winnerSocketId === room.player2;
-  const rated = reason !== "admin" && p1User !== null && p2User !== null && p1User !== p2User;
+  const rated = reason !== "admin" && room.private !== "1" && p1User !== null && p2User !== null && p1User !== p2User;
   const changes: Record<string, number> = {};
 
   try {
@@ -317,6 +329,7 @@ async function endBattle(io: Server, roomId: string, winnerId: string | null, re
   const room = await redis.hgetall(roomKey(roomId));
   for (const id of [room.player1, room.player2]) {
     if (id) await redis.del(playerRoomKey(id));
+    clearGrace(id);
   }
 
   const ratingChanges = await recordMatch(roomId, room, winnerId, reason);
@@ -354,7 +367,7 @@ export function registerBattle(io: Server, socket: Socket) {
         socket.emit("battle:error", { message: "This battle is not in progress" });
         return;
       }
-      if (socket.id !== room.player1 && socket.id !== room.player2) {
+      if (playerKey(socket) !== room.player1 && playerKey(socket) !== room.player2) {
         socket.emit("battle:error", { message: "You are not a player in this battle" });
         return;
       }
@@ -362,7 +375,7 @@ export function registerBattle(io: Server, socket: Socket) {
       const roundIndex = room.round;
       const submittedAt = Date.now(); // points count from Submit, not from queue time
       const isMarathon = room.mode === "marathon";
-      const triedField = `r${roundIndex}:tried:${socket.id}`;
+      const triedField = `r${roundIndex}:tried:${playerKey(socket)}`;
       if (isMarathon && room[triedField]) {
         socket.emit("battle:error", { message: "You already used your answer for this question — wait for the next one" });
         return;
@@ -371,7 +384,7 @@ export function registerBattle(io: Server, socket: Socket) {
         socket.emit("battle:error", { message: "This round is over — next question coming up!" });
         return;
       }
-      if (room[`r${roundIndex}:solved:${socket.id}`]) {
+      if (room[`r${roundIndex}:solved:${playerKey(socket)}`]) {
         socket.emit("battle:error", { message: "You already solved this one — waiting for your rival" });
         return;
       }
@@ -383,7 +396,7 @@ export function registerBattle(io: Server, socket: Socket) {
       }
 
       // Only one submission at a time per player (lock auto-expires after 30s)
-      const lockKey = `submitting:${roomId}:${socket.id}`;
+      const lockKey = `submitting:${roomId}:${playerKey(socket)}`;
       const gotLock = await redis.set(lockKey, "1", "EX", 30, "NX");
       if (!gotLock) {
         socket.emit("battle:error", { message: "Wait for your previous submission to finish" });
@@ -397,24 +410,24 @@ export function registerBattle(io: Server, socket: Socket) {
         return;
       }
 
-      await redis.hset(roomKey(roomId), `lang:${socket.id}`, language); // for "favourite language" stats
+      await redis.hset(roomKey(roomId), `lang:${playerKey(socket)}`, language); // for "favourite language" stats
 
       try {
         socket.emit("battle:submission_queued");
-        socket.to(roomId).emit("battle:opponent_submitted", { playerId: socket.id });
+        socket.to(roomId).emit("battle:opponent_submitted", { playerId: playerKey(socket) });
 
         const job = await submissionQueue.add("submit", {
           language,
           code,
           tests: problem.tests,
           roomId,
-          playerId: socket.id,
+          playerId: playerKey(socket),
         });
         const result = (await job.waitUntilFinished(submissionEvents, 60_000)) as JudgeResult;
 
         socket.emit("battle:result", result);
         io.to(roomId).emit("battle:progress", {
-          playerId: socket.id,
+          playerId: playerKey(socket),
           passed: result.passed,
           total: result.total,
           verdict: result.verdict,
@@ -423,11 +436,11 @@ export function registerBattle(io: Server, socket: Socket) {
 
         const index = Number(roundIndex);
         if (result.passed === result.total) {
-          await awardSolve(io, roomId, index, socket.id, submittedAt);
+          await awardSolve(io, roomId, index, playerKey(socket), submittedAt);
         } else if (isMarathon) {
-          await penalizeWrong(io, roomId, index, socket.id);
+          await penalizeWrong(io, roomId, index, playerKey(socket));
         } else {
-          await redis.hincrby(roomKey(roomId), `r${index}:wrong:${socket.id}`, 1);
+          await redis.hincrby(roomKey(roomId), `r${index}:wrong:${playerKey(socket)}`, 1);
         }
       } catch (err) {
         console.error("battle:submit failed:", err);
@@ -451,18 +464,18 @@ export function registerBattle(io: Server, socket: Socket) {
         return;
       }
       const room = await redis.hgetall(roomKey(roomId));
-      if (room.status !== "in_progress" || (socket.id !== room.player1 && socket.id !== room.player2)) {
+      if (room.status !== "in_progress" || (playerKey(socket) !== room.player1 && playerKey(socket) !== room.player2)) {
         socket.emit("battle:error", { message: "You can only run code during your battle" });
         return;
       }
 
-      const { count: runs } = await hit(`run:${socket.id}`, 60_000);
+      const { count: runs } = await hit(`run:${playerKey(socket)}`, 60_000);
       if (runs > 30) {
         socket.emit("battle:error", { message: "Too many runs — wait a moment" });
         return;
       }
 
-      const lockKey = `running:${roomId}:${socket.id}`;
+      const lockKey = `running:${roomId}:${playerKey(socket)}`;
       const gotLock = await redis.set(lockKey, "1", "EX", 20, "NX");
       if (!gotLock) {
         socket.emit("battle:error", { message: "Your previous run is still going" });
@@ -470,9 +483,9 @@ export function registerBattle(io: Server, socket: Socket) {
       }
 
       try {
-        socket.to(roomId).emit("battle:opponent_ran", { playerId: socket.id });
+        socket.to(roomId).emit("battle:opponent_ran", { playerId: playerKey(socket) });
         const job = await submissionQueue.add("run", {
-          mode: "run", language, code, input, tests: [], roomId, playerId: socket.id,
+          mode: "run", language, code, input, tests: [], roomId, playerId: playerKey(socket),
         });
         const result = await job.waitUntilFinished(submissionEvents, 60_000);
         socket.emit("battle:run_result", result);
@@ -491,20 +504,86 @@ export function registerBattle(io: Server, socket: Socket) {
     if (!roomId) return;
     const room = await redis.hgetall(roomKey(roomId));
     if (room.status !== "in_progress") return;
-    if (socket.id !== room.player1 && socket.id !== room.player2) return;
-    const opponentId = room.player1 === socket.id ? room.player2 : room.player1;
+    if (playerKey(socket) !== room.player1 && playerKey(socket) !== room.player2) return;
+    const opponentId = room.player1 === playerKey(socket) ? room.player2 : room.player1;
     await endBattle(io, roomId, opponentId ?? null, "forfeit");
   });
 
-  // Leaving mid-battle = forfeit
+  // Leaving mid-battle: hold the seat for a short time in case it was a refresh or a network blip
   socket.on("disconnect", async () => {
-    const roomId = await redis.get(playerRoomKey(socket.id));
-    if (!roomId) return;
+    const me = playerKey(socket);
+    // Another tab of the same player may still be connected
+    if ((await io.in(playerSocketRoom(me)).fetchSockets()).length > 0) return;
 
+    const roomId = await redis.get(playerRoomKey(me));
+    if (!roomId) return;
     const room = await redis.hgetall(roomKey(roomId));
     if (room.status !== "in_progress") return;
 
-    const opponentId = room.player1 === socket.id ? room.player2 : room.player1;
-    await endBattle(io, roomId, opponentId ?? null, "forfeit");
+    await redis.hset(roomKey(roomId), `dc:${me}`, String(Date.now()));
+    io.to(roomId).emit("battle:opponent_disconnected", { playerId: me, graceMs: GRACE_MS });
+    clearGrace(me);
+    graceTimers.set(me, setTimeout(() => void forfeitIfGone(io, roomId, me), GRACE_MS));
+  });
+}
+
+async function forfeitIfGone(io: Server, roomId: string, key: string) {
+  graceTimers.delete(key);
+  const room = await redis.hgetall(roomKey(roomId));
+  if (room.status !== "in_progress" || !room[`dc:${key}`]) return;
+  const opponent = room.player1 === key ? room.player2 : room.player1;
+  // If both players are gone, nobody wins
+  const winner = opponent && !room[`dc:${opponent}`] ? opponent : null;
+  await endBattle(io, roomId, winner, "forfeit");
+}
+
+// Called on every new connection: a player who comes back (refresh, new tab,
+// reconnect) is put straight back into their running battle
+export async function resumeBattle(socket: Socket) {
+  const me = playerKey(socket);
+  const roomId = await redis.get(playerRoomKey(me));
+  if (!roomId) return;
+  const room = await redis.hgetall(roomKey(roomId));
+  if (room.status !== "in_progress" || (room.player1 !== me && room.player2 !== me)) return;
+
+  clearGrace(me);
+  const wasAway = await redis.hdel(roomKey(roomId), `dc:${me}`);
+  await socket.join(roomId);
+  if (wasAway) socket.to(roomId).emit("battle:opponent_reconnected", { playerId: me });
+
+  const problem = await getProblemById(room.problemId);
+  if (!problem) return;
+  const index = Number(room.round);
+  const mode: BattleMode = isBattleMode(room.mode) ? room.mode : "quick";
+  const durationMs = Number(room.roundDurationMs) || MODES[mode].roundMs;
+  const solved = room[`r${index}:solved:${me}`];
+  const failed = room[`r${index}:failed:${me}`];
+
+  socket.emit("battle:resume", {
+    battle: {
+      roomId,
+      mode,
+      private: room.private === "1",
+      players: [
+        { id: room.player1, name: room.player1Name },
+        { id: room.player2, name: room.player2Name },
+      ],
+      totalRounds: Number(room.totalRounds || 1),
+      roundMs: MODES[mode].roundMs,
+      round: {
+        index,
+        problem: toPublicProblem(problem),
+        endsAt: Number(room.roundEndsAt),
+        durationMs,
+        bonusMs: Math.max(0, durationMs - MODES[mode].roundMs),
+      },
+    },
+    scores: scoresOf(room),
+    me: {
+      solvedPoints: solved ? Number(solved) : null,
+      failedPenalty: failed ? Number(failed) : null,
+      attempted: Boolean(room[`r${index}:tried:${me}`]),
+    },
+    roundOver: Boolean(room[`round${index}Done`]),
   });
 }

@@ -1,5 +1,6 @@
 import { io, type Socket } from "socket.io-client";
 import bcrypt from "bcryptjs";
+import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { matches, users } from "../db/schema";
@@ -113,6 +114,11 @@ async function main() {
 
   const edited = await call("PUT", `/admin/problems/${pid}`, { ...created.data.problem, title: "Double It!" }, adminToken);
   ok(edited.data.problem?.title === "Double It!", "Admin can edit a problem");
+  // Record one match on "fibonacci" so this check also works on an empty database
+  await db.insert(matches).values({
+    id: randomUUID(), problemId: "fibonacci", player1Name: "a", player2Name: "b",
+    endReason: "solved", mode: "quick", startedAt: new Date(),
+  });
   const playedDelete = await call("DELETE", "/admin/problems/fibonacci", undefined, adminToken);
   ok(playedDelete.status === 409, "Played problems can't be deleted", playedDelete.data.error);
   ok((await call("DELETE", `/admin/problems/${pid}`, undefined, adminToken)).status === 200, "Unplayed problem can be deleted");

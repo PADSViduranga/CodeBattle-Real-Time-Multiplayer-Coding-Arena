@@ -25,9 +25,10 @@ interface ResultScreenProps {
   myScore: number;
   rivalScore: number;
   onPlayAgain: () => void;
+  friendly?: boolean;
 }
 
-export function ResultScreen({ end, myId, loggedIn, mode, problemTitle, rivalName = "your rival", myScore, rivalScore, onPlayAgain }: ResultScreenProps) {
+export function ResultScreen({ end, myId, loggedIn, mode, problemTitle, rivalName = "your rival", myScore, rivalScore, onPlayAgain, friendly = false }: ResultScreenProps) {
   const won = end.winnerId !== null && end.winnerId === myId;
   const draw = end.winnerId === null;
   const change = myId ? end.ratingChanges?.[myId] : undefined;
@@ -105,7 +106,7 @@ export function ResultScreen({ end, myId, loggedIn, mode, problemTitle, rivalNam
           </div>
         ) : (
           <p className="mx-auto mt-6 inline-block rounded-full border-[3px] border-ink bg-ground px-4 py-2 font-extrabold">
-            Unrated match{loggedIn ? " (your rival was a guest)" : " · log in to earn rating"}
+            {friendly ? "Friendly match · no rating change" : <>Unrated match{loggedIn ? " (your rival was a guest)" : " · log in to earn rating"}</>}
           </p>
         )}
 

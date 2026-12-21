@@ -70,11 +70,11 @@ async function main() {
   g.emit("queue:join", { name: "Stayer", mode: "quick" });
   h.emit("queue:join", { name: "Quitter", mode: "quick" });
   await gStart;
-  const gEnd = nextEvent(g, "battle:end");
+  const gEnd = nextEvent(g, "battle:end", 25_000);
   h.disconnect();
   const end = await gEnd;
   console.log(end && end.reason === "forfeit" && end.winnerId === g.id
-    ? "✅ leaving mid-battle gives the win to the other player"
+    ? "✅ leaving mid-battle gives the win to the other player after the 20s grace"
     : `❌ unexpected end: ${JSON.stringify(end)}`);
   g.disconnect();
 
