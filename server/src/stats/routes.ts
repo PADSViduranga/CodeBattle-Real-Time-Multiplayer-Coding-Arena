@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { asc, desc, eq, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { matches, problems, users } from "../db/schema";
 import { requireAuth } from "../auth/routes";
@@ -21,6 +21,7 @@ statsRouter.get("/leaderboard", async (_req, res) => {
   const rows = await db
     .select({ username: users.username, rating: users.rating, gamesPlayed, wins })
     .from(users)
+    .where(and(eq(users.emailVerified, true), sql`${gamesPlayed} > 0`))
     .orderBy(desc(users.rating), asc(users.createdAt))
     .limit(20);
 
@@ -41,6 +42,7 @@ statsRouter.get("/matches/me", requireAuth, async (_req, res) => {
       player1RatingChange: matches.player1RatingChange,
       player2RatingChange: matches.player2RatingChange,
       winnerId: matches.winnerId,
+      winnerName: matches.winnerName,
       endReason: matches.endReason,
       mode: matches.mode,
       player1Score: matches.player1Score,
@@ -56,7 +58,7 @@ statsRouter.get("/matches/me", requireAuth, async (_req, res) => {
   const history = rows.map((m) => {
     const iAmPlayer1 = m.player1Id === me.id;
     const result =
-      m.winnerId === me.id ? "win" : m.endReason === "time_up" ? "draw" : "loss";
+      m.winnerId === me.id ? "win" : m.winnerName === null ? "draw" : "loss";
     return {
       id: m.id,
       problem: m.problemTitle,
