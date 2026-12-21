@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { asc, desc, eq, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { matches, problems, users } from "../db/schema";
 import { requireAuth } from "../auth/routes";
@@ -9,17 +9,19 @@ export const statsRouter = Router();
 
 // Top 20 players by rating
 statsRouter.get("/leaderboard", async (_req, res) => {
+  // Table names are written out so "users.id" always means the outer player row
   const gamesPlayed = sql<number>`(
-    select count(*) from ${matches}
-    where ${matches.player1Id} = ${users.id} or ${matches.player2Id} = ${users.id}
+    select count(*) from matches m
+    where m.player1_id = users.id or m.player2_id = users.id
   )`.mapWith(Number);
   const wins = sql<number>`(
-    select count(*) from ${matches} where ${matches.winnerId} = ${users.id}
+    select count(*) from matches m where m.winner_id = users.id
   )`.mapWith(Number);
 
   const rows = await db
     .select({ username: users.username, rating: users.rating, gamesPlayed, wins })
     .from(users)
+    .where(and(eq(users.emailVerified, true), sql`${gamesPlayed} > 0`))
     .orderBy(desc(users.rating), asc(users.createdAt))
     .limit(20);
 
@@ -40,7 +42,11 @@ statsRouter.get("/matches/me", requireAuth, async (_req, res) => {
       player1RatingChange: matches.player1RatingChange,
       player2RatingChange: matches.player2RatingChange,
       winnerId: matches.winnerId,
+      winnerName: matches.winnerName,
       endReason: matches.endReason,
+      mode: matches.mode,
+      player1Score: matches.player1Score,
+      player2Score: matches.player2Score,
       endedAt: matches.endedAt,
     })
     .from(matches)
@@ -52,7 +58,7 @@ statsRouter.get("/matches/me", requireAuth, async (_req, res) => {
   const history = rows.map((m) => {
     const iAmPlayer1 = m.player1Id === me.id;
     const result =
-      m.winnerId === me.id ? "win" : m.endReason === "time_up" ? "draw" : "loss";
+      m.winnerId === me.id ? "win" : m.winnerName === null ? "draw" : "loss";
     return {
       id: m.id,
       problem: m.problemTitle,
@@ -60,6 +66,9 @@ statsRouter.get("/matches/me", requireAuth, async (_req, res) => {
       result,
       ratingChange: iAmPlayer1 ? m.player1RatingChange : m.player2RatingChange,
       endReason: m.endReason,
+      mode: m.mode,
+      myScore: iAmPlayer1 ? m.player1Score : m.player2Score,
+      rivalScore: iAmPlayer1 ? m.player2Score : m.player1Score,
       endedAt: m.endedAt,
     };
   });

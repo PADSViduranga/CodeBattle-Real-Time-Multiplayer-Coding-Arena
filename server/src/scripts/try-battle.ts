@@ -1,13 +1,7 @@
 import { io, type Socket } from "socket.io-client";
+import { SOLUTIONS } from "./solutions";
 
 const URL = "http://localhost:4000";
-
-// Correct Python solution for each problem
-const SOLUTIONS: Record<string, string> = {
-  "sum-two": "a, b = map(int, input().split())\nprint(a + b)",
-  "reverse-string": "print(input()[::-1])",
-  "count-vowels": "s = input()\nprint(sum(1 for c in s.lower() if c in 'aeiou'))",
-};
 
 const connect = () =>
   new Promise<Socket>((resolve) => {
@@ -36,14 +30,14 @@ async function main() {
   bob.emit("queue:join", { name: "Bob" });
 
   const battle = await started;
-  console.log(`⚔️  Battle started: "${battle.problem.title}" (room ${battle.roomId.slice(0, 8)})\n`);
+  console.log(`⚔️  Battle started: "${battle.round.problem.title}" (room ${battle.roomId.slice(0, 8)})\n`);
 
   alice.emit("battle:submit", { roomId: battle.roomId, language: "python", code: "print('nope')" });
   await wait(2000);
   bob.emit("battle:submit", {
     roomId: battle.roomId,
     language: "python",
-    code: SOLUTIONS[battle.problem.id],
+    code: SOLUTIONS[battle.round.problem.id],
   });
 
   const end = await ended;

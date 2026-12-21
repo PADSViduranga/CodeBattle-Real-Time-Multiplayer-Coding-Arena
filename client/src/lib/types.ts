@@ -1,4 +1,5 @@
 export type LanguageId = "python" | "javascript" | "java" | "cpp";
+export type BattleMode = "quick" | "marathon";
 
 export interface Player {
   id: string;
@@ -19,11 +20,54 @@ export interface PublicProblem {
   starterCode: Record<LanguageId, string>;
 }
 
+export interface RoundInfo {
+  index: number; // 0-based
+  problem: PublicProblem;
+  endsAt: number;
+  durationMs?: number; // base time + bonus
+  bonusMs?: number;    // leftover time carried from earlier questions
+}
+
 export interface BattleStart {
   roomId: string;
   players: Player[];
-  problem: PublicProblem;
-  endsAt: number;
+  mode: BattleMode;
+  totalRounds: number;
+  roundMs: number;
+  round: RoundInfo;
+}
+
+export interface RoundStart {
+  roomId: string;
+  round: RoundInfo;
+  scores: Record<string, number>;
+}
+
+export interface RoundSolved {
+  roomId: string;
+  index: number;
+  playerId: string;
+  points: number;
+  scores: Record<string, number>;
+}
+
+export interface RoundFailed {
+  roomId: string;
+  index: number;
+  playerId: string;
+  penalty: number;
+  scores: Record<string, number>;
+}
+
+export interface RoundEnd {
+  roomId: string;
+  index: number;
+  winnerId: string | null;
+  reason: "solved" | "both_solved" | "both_failed" | "time_up";
+  roundPoints: Record<string, number>;
+  scores: Record<string, number>;
+  isLast: boolean;
+  carriedMs?: number; // leftover time going to the next question
 }
 
 export type Verdict =
@@ -39,6 +83,7 @@ export interface Progress {
   passed: number;
   total: number;
   verdict: Verdict;
+  round?: number;
 }
 
 export interface TestResult {
@@ -55,11 +100,24 @@ export interface JudgeResult {
   results: TestResult[];
 }
 
+export interface RunOutput {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  outputLimitExceeded: boolean;
+  compileError: boolean;
+  durationMs: number;
+}
+
+export type EndReason = "solved" | "time_up" | "forfeit" | "rounds";
+
 export interface BattleEnd {
   roomId: string;
   winnerId: string | null;
-  reason: "solved" | "time_up" | "forfeit";
+  reason: EndReason;
   ratingChanges?: Record<string, number>;
+  scores?: Record<string, number>;
 }
 
 export interface User {
@@ -82,16 +140,9 @@ export interface MatchHistoryItem {
   opponent: string;
   result: "win" | "loss" | "draw";
   ratingChange: number | null;
-  endReason: "solved" | "time_up" | "forfeit";
+  endReason: EndReason;
   endedAt: string;
-}
-
-export interface RunOutput {
-  stdout: string;
-  stderr: string;
-  exitCode: number | null;
-  timedOut: boolean;
-  outputLimitExceeded: boolean;
-  compileError: boolean;
-  durationMs: number;
+  mode?: BattleMode;
+  myScore?: number | null;
+  rivalScore?: number | null;
 }

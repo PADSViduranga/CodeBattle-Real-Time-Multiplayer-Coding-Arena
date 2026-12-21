@@ -8,18 +8,20 @@ import { Mascot } from "@/components/ui/Mascot";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { fetchLeaderboard, fetchMyMatches } from "@/lib/stats";
-import { LANGUAGES, LANGUAGE_LABELS } from "@/lib/prefs";
-import type { LanguageId, LeaderboardEntry, MatchHistoryItem, User } from "@/lib/types";
+import { LANGUAGES, LANGUAGE_LABELS, MODES_LIST, MODE_INFO } from "@/lib/prefs";
+import type { BattleMode, LanguageId, LeaderboardEntry, MatchHistoryItem, User } from "@/lib/types";
 
 interface LobbyProps {
   connected: boolean;
   user: User | null;
   language: LanguageId;
+  mode: BattleMode;
+  onMode: (mode: BattleMode) => void;
   guestName: string;
   onGuestName: (name: string) => void;
   onLanguage: (language: LanguageId) => void;
   onFindMatch: () => void;
-  onAuth: (mode: "login" | "register", username: string, password: string) => Promise<void>;
+  onLoggedIn: (user: User) => void;
   onLogout: () => void;
 }
 
@@ -37,7 +39,7 @@ const SwordsIcon = () => (
 );
 
 export function Lobby(props: LobbyProps) {
-  const { connected, user, language, guestName, onGuestName, onLanguage, onFindMatch, onAuth, onLogout } = props;
+  const { connected, user, language, mode, onMode, guestName, onGuestName, onLanguage, onFindMatch, onLoggedIn, onLogout } = props;
   const [recent, setRecent] = useState<MatchHistoryItem[]>([]);
   const [top, setTop] = useState<LeaderboardEntry[]>([]);
 
@@ -73,6 +75,19 @@ export function Lobby(props: LobbyProps) {
                     className="mt-1.5 w-full max-w-[320px] rounded-xl border-[3px] border-ink bg-white px-3.5 py-2.5 font-bold outline-none focus:bg-green-tint" />
                 </label>
               )}
+
+              <fieldset className="mt-5">
+                <legend className="mb-2.5 text-[15px] font-extrabold">Battle mode</legend>
+                <div className="flex flex-wrap gap-2.5">
+                  {MODES_LIST.map((m) => (
+                    <button key={m} type="button" aria-pressed={mode === m} onClick={() => onMode(m)}
+                      className={`cb-press rounded-2xl border-[3px] border-ink px-4 py-2.5 text-left ${mode === m ? "bg-sun shadow-chunky-sm" : "bg-white"}`}>
+                      <div className="font-display text-lg font-semibold">{MODE_INFO[m].label}</div>
+                      <div className="text-sm font-bold text-muted">{MODE_INFO[m].detail}</div>
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
 
               <fieldset className="mt-5">
                 <legend className="mb-2.5 text-[15px] font-extrabold">Starting language</legend>
@@ -131,7 +146,7 @@ export function Lobby(props: LobbyProps) {
               <h2 className="font-display text-[26px] font-semibold">Want a rating?</h2>
               <p className="mt-1 mb-4 font-bold text-muted">Log in or sign up to play ranked matches and climb the leaderboard.</p>
               <div className="max-w-[420px]">
-                <AuthForm onAuth={onAuth} />
+                <AuthForm onLoggedIn={onLoggedIn} />
               </div>
             </Card>
           )}

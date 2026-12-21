@@ -1,4 +1,4 @@
-import { integer, jsonb, pgTable, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import { boolean, integer, jsonb, pgTable, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
 import type { TestCase } from "../sandbox/judge";
 import type { LanguageId } from "../sandbox/languages";
 
@@ -6,6 +6,12 @@ export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   username: varchar("username", { length: 20 }).notNull().unique(),
   passwordHash: text("password_hash").notNull(),
+  email: varchar("email", { length: 254 }).unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  verifyTokenHash: text("verify_token_hash"), // sha256 of the emailed token, never the token itself
+  verifyExpiresAt: timestamp("verify_expires_at", { withTimezone: true }),
+  resetTokenHash: text("reset_token_hash"), // sha256 of the emailed reset token
+  resetExpiresAt: timestamp("reset_expires_at", { withTimezone: true }),
   rating: integer("rating").notNull().default(1200),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -31,6 +37,9 @@ export const matches = pgTable("matches", {
   winnerId: uuid("winner_id").references(() => users.id),
   winnerName: varchar("winner_name", { length: 20 }),
   endReason: varchar("end_reason", { length: 16 }).notNull(),
+  mode: varchar("mode", { length: 16 }).notNull().default("quick"),
+  player1Score: integer("player1_score"),
+  player2Score: integer("player2_score"),
   player1RatingChange: integer("player1_rating_change"), // null = unrated
   player2RatingChange: integer("player2_rating_change"),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull(),

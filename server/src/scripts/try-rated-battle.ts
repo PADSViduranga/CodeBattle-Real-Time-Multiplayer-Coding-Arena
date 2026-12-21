@@ -1,12 +1,7 @@
 import { io, type Socket } from "socket.io-client";
+import { SOLUTIONS } from "./solutions";
 
 const URL = "http://localhost:4000";
-
-const SOLUTIONS: Record<string, string> = {
-  "sum-two": "a, b = map(int, input().split())\nprint(a + b)",
-  "reverse-string": "print(input()[::-1])",
-  "count-vowels": "s = input()\nprint(sum(1 for c in s.lower() if c in 'aeiou'))",
-};
 
 interface Account {
   token: string;
@@ -18,7 +13,7 @@ async function account(username: string): Promise<Account> {
   const init = {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password: "testpass123" }),
+    body: JSON.stringify({ username, email: `${username}@example.test`, password: "testpass123" }),
   };
   let res = await fetch(`${URL}/api/auth/register`, init);
   if (res.status === 409) res = await fetch(`${URL}/api/auth/login`, init);
@@ -40,6 +35,7 @@ async function main() {
   console.log(`Before: test_alice ${alice.user.rating} | test_bob ${bob.user.rating}`);
 
   const [a, b] = await Promise.all([connect(alice.token), connect(bob.token)]);
+  for (const s of [a, b]) s.on("battle:error", (e) => console.log("⚠️ ", e.message));
   const started = new Promise<any>((r) => a.once("battle:start", r));
   const ended = new Promise<any>((r) => a.once("battle:end", r));
 
@@ -47,8 +43,8 @@ async function main() {
   b.emit("queue:join", {});
 
   const battle = await started;
-  console.log(`⚔️  "${battle.problem.title}" — test_bob will solve it`);
-  b.emit("battle:submit", { roomId: battle.roomId, language: "python", code: SOLUTIONS[battle.problem.id] });
+  console.log(`⚔️  "${battle.round.problem.title}" — test_bob will solve it`);
+  b.emit("battle:submit", { roomId: battle.roomId, language: "python", code: SOLUTIONS[battle.round.problem.id] });
 
   const end = await ended;
   console.log(`🏆 Rating changes: test_alice ${end.ratingChanges[a.id!]} | test_bob +${end.ratingChanges[b.id!]}`);

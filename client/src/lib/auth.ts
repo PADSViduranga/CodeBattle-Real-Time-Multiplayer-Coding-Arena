@@ -3,6 +3,13 @@ import type { User } from "./types";
 const API = process.env.NEXT_PUBLIC_SERVER_URL ?? "http://localhost:4000";
 const TOKEN_KEY = "codebattle_token";
 
+// Error that keeps the server's status and code (e.g. EMAIL_NOT_VERIFIED)
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public code?: string, public data: Record<string, unknown> = {}) {
+    super(message);
+  }
+}
+
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
   try {
@@ -16,7 +23,7 @@ function setToken(token: string) {
   try {
     localStorage.setItem(TOKEN_KEY, token);
   } catch {
-    // storage unavailable (e.g. strict private mode) — user just won't stay logged in
+    // storage unavailable — user just won't stay logged in
   }
 }
 
@@ -34,21 +41,41 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`, res.status, data.code, data);
   return data as T;
 }
 
-export async function authenticate(
-  mode: "login" | "register",
-  username: string,
-  password: string
-): Promise<User> {
-  const data = await request<{ token: string; user: User }>(`/api/auth/${mode}`, {
+export async function login(identifier: string, password: string): Promise<User> {
+  const data = await request<{ token: string; user: User }>("/api/auth/login", {
     method: "POST",
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ identifier, password }),
   });
   setToken(data.token);
   return data.user;
+}
+
+export async function register(username: string, email: string, password: string) {
+  return request<{ message: string; email: string; emailSent: boolean }>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ username, email, password }),
+  });
+}
+
+export async function verifyEmail(token: string): Promise<User> {
+  const data = await request<{ token: string; user: User }>("/api/auth/verify-email", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
+  setToken(data.token);
+  return data.user;
+}
+
+export async function resendVerification(email: string): Promise<string> {
+  const data = await request<{ message: string }>("/api/auth/resend-verification", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+  return data.message;
 }
 
 export async function fetchMe(): Promise<User | null> {
@@ -63,4 +90,21 @@ export async function fetchMe(): Promise<User | null> {
     clearToken(); // expired or invalid token
     return null;
   }
+}
+
+export async function forgotPassword(email: string): Promise<string> {
+  const data = await request<{ message: string }>("/api/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+  return data.message;
+}
+
+export async function resetPassword(token: string, password: string): Promise<User> {
+  const data = await request<{ token: string; user: User }>("/api/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ token, password }),
+  });
+  setToken(data.token);
+  return data.user;
 }

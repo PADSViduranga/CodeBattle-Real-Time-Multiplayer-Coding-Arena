@@ -64,10 +64,10 @@ export function VersusIntro({ battle, myId, onDone }: VersusIntroProps) {
       <div className="relative flex flex-wrap items-center justify-center gap-6">
         <div className="flex items-center gap-4 rounded-[22px] border-[3px] border-ink bg-white px-6 py-4 shadow-chunky">
           <div>
-            <div className="text-sm font-extrabold text-muted">Today&apos;s problem</div>
-            <div className="font-display text-[26px] font-semibold">{battle.problem.title}</div>
+            <div className="text-sm font-extrabold text-muted">{battle.totalRounds > 1 ? `Marathon · Round 1 of ${battle.totalRounds}` : "Today’s problem"}</div>
+            <div className="font-display text-[26px] font-semibold">{battle.round.problem.title}</div>
           </div>
-          <span className="rounded-full border-2 border-ink bg-green px-3 py-1 text-sm font-extrabold capitalize">{battle.problem.difficulty}</span>
+          <span className="rounded-full border-2 border-ink bg-green px-3 py-1 text-sm font-extrabold capitalize">{battle.round.problem.difficulty}</span>
         </div>
         <div className="flex items-center gap-3.5 rounded-[22px] border-[3px] border-ink bg-white py-3 pl-3 pr-6 shadow-chunky">
           <span key={count} className="cb-rise flex h-[72px] w-[72px] items-center justify-center rounded-full border-[3px] border-ink bg-sun font-display text-[42px] font-bold">

@@ -28,3 +28,32 @@ export function setPreferredLanguage(language: LanguageId) {
     // ignore
   }
 }
+
+import type { BattleMode } from "./types";
+
+const MODE_KEY = "codebattle_mode";
+
+export const MODE_INFO: Record<BattleMode, { label: string; detail: string }> = {
+  quick: { label: "Quick duel", detail: "1 question · 10 min" },
+  marathon: { label: "Marathon", detail: "10 rounds · 1 answer each" },
+};
+
+export const MODES_LIST = Object.keys(MODE_INFO) as BattleMode[];
+
+export function getPreferredMode(): BattleMode {
+  try {
+    const value = localStorage.getItem(MODE_KEY);
+    if (value === "quick" || value === "marathon") return value;
+  } catch {
+    // no storage
+  }
+  return "quick";
+}
+
+export function setPreferredMode(mode: BattleMode) {
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    // ignore
+  }
+}
