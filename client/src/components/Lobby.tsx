@@ -50,7 +50,6 @@ export function Lobby(props: LobbyProps) {
   useEffect(() => {
     fetchLeaderboard().then((rows) => setTop(rows.slice(0, 3))).catch(() => setTop([]));
     if (user) fetchMyMatches().then(setRecent).catch(() => setRecent([]));
-    else setRecent([]);
   }, [user]);
 
   const wins = recent.filter((m) => m.result === "win").length;

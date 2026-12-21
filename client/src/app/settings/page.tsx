@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { AppNav } from "@/components/AppNav";
 import { Button, LinkButton } from "@/components/ui/Button";
@@ -174,6 +175,7 @@ function PasswordSection() {
 }
 
 function DeleteSection() {
+  const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
@@ -185,7 +187,8 @@ function DeleteSection() {
     setStatus(null);
     try {
       await deleteAccount(password, confirm);
-      window.location.href = "/";
+      reconnectSocket(); // drop the deleted account's live connection
+      router.replace("/");
     } catch (err) {
       setStatus({ kind: "error", text: errorText(err) });
       setBusy(false);
