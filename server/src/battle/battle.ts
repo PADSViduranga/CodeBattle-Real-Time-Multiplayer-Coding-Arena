@@ -1,6 +1,7 @@
 import type { Server, Socket } from "socket.io";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { redis } from "../lib/redis";
+import { hit } from "../lib/rateLimit";
 import { db } from "../db";
 import { matches, users } from "../db/schema";
 import { getProblemById, getRandomProblems } from "../db/problemsRepo";
@@ -441,6 +442,12 @@ export function registerBattle(io: Server, socket: Socket) {
       const room = await redis.hgetall(roomKey(roomId));
       if (room.status !== "in_progress" || (socket.id !== room.player1 && socket.id !== room.player2)) {
         socket.emit("battle:error", { message: "You can only run code during your battle" });
+        return;
+      }
+
+      const { count: runs } = await hit(`run:${socket.id}`, 60_000);
+      if (runs > 30) {
+        socket.emit("battle:error", { message: "Too many runs — wait a moment" });
         return;
       }
 

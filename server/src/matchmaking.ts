@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import type { Server, Socket } from "socket.io";
 import { redis } from "./lib/redis";
+import { hit } from "./lib/rateLimit";
 import { isBattleMode, startBattle, type BattleMode } from "./battle/battle";
 import type { AuthUser } from "./auth/jwt";
 
@@ -26,6 +27,11 @@ const JOIN_QUEUE_SCRIPT = `
 export function registerMatchmaking(io: Server, socket: Socket) {
   socket.on("queue:join", async (payload: { name?: string; mode?: string } = {}) => {
     try {
+      const { count } = await hit(`queue:${socket.id}`, 60_000);
+      if (count > 20) {
+        socket.emit("queue:error", { message: "Slow down — too many queue requests. Try again in a minute." });
+        return;
+      }
       const mode: BattleMode = isBattleMode(payload.mode) ? payload.mode : "quick";
       const user = socket.data.user as AuthUser | undefined;
       const guestName = (payload.name ?? "").trim().slice(0, 20) || `Guest-${socket.id.slice(0, 4)}`;

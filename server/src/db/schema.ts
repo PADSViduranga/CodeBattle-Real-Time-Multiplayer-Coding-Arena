@@ -13,6 +13,9 @@ export const users = pgTable("users", {
   resetTokenHash: text("reset_token_hash"), // sha256 of the emailed reset token
   resetExpiresAt: timestamp("reset_expires_at", { withTimezone: true }),
   rating: integer("rating").notNull().default(1200),
+  role: varchar("role", { length: 16 }).$type<"player" | "admin">().notNull().default("player"),
+  bannedAt: timestamp("banned_at", { withTimezone: true }), // null = not banned
+  banReason: text("ban_reason"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

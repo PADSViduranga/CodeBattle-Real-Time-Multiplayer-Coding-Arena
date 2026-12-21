@@ -7,6 +7,7 @@ import { users } from "../db/schema";
 import { redis } from "../lib/redis";
 import { sendVerificationEmail } from "../lib/mailer";
 import { signToken, verifyToken, type AuthUser } from "./jwt";
+import { bannedBody } from "./guards";
 
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -130,6 +131,11 @@ authRouter.post("/login", async (req, res) => {
       code: "EMAIL_NOT_VERIFIED",
       email: user.email,
     });
+    return;
+  }
+
+  if (user.bannedAt) {
+    res.status(403).json(bannedBody(user.banReason));
     return;
   }
 
