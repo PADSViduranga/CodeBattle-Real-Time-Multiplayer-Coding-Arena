@@ -6,6 +6,11 @@
 set -u
 cd "$(dirname "$0")/../server"
 
+if ! curl -sf http://localhost:4000/health > /dev/null; then
+  echo "❌ Backend is not running on localhost:4000. Start it first: cd server && npm run dev"
+  exit 1
+fi
+
 SCRIPTS="${*:-try-sandbox try-queue try-modes try-battle-checks try-marathon try-auth-flows try-phase1 try-phase2 try-phase3 try-phase4}"
 problems=0
 
