@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+
+jobs:
+  client:
+    name: Client (types, lint, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_SERVER_URL: http://localhost:4000
+
+  server:
+    name: Server (types and end-to-end tests)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: codebattle
+          POSTGRES_PASSWORD: codebattle_ci
+          POSTGRES_DB: codebattle
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U codebattle"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      mailpit:
+        image: axllent/mailpit
+        ports: ["1025:1025", "8025:8025"]
+    # Test-only settings. This JWT secret is public and used nowhere else.
+    env:
+      PORT: 4000
+      CLIENT_URL: http://localhost:3000
+      DATABASE_URL: postgresql://codebattle:codebattle_ci@localhost:5432/codebattle
+      REDIS_URL: redis://localhost:6379
+      SANDBOX_CONCURRENCY: 4
+      JWT_SECRET: ci-only-secret-do-not-use-anywhere-else-7f3a9c
+      SMTP_HOST: localhost
+      SMTP_PORT: 1025
+      SMTP_SECURE: "false"
+      SMTP_USER: ""
+      SMTP_PASS: ""
+      SMTP_FROM: Code Battle <no-reply@codebattle.local>
+      RATE_LIMIT_SCALE: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install
+        working-directory: server
+        run: npm ci
+
+      - name: Type check
+        working-directory: server
+        run: npx tsc --noEmit
+
+      - name: Prepare sandbox images
+        run: |
+          docker pull python:3.13-alpine
+          docker pull node:22-alpine
+          docker pull eclipse-temurin:21-jdk-alpine
+          docker build -t codebattle-cpp:latest sandbox/cpp
+
+      - name: Database
+        working-directory: server
+        run: |
+          npm run db:migrate
+          npm run db:seed
+
+      - name: Start the backend
+        working-directory: server
+        run: |
+          npx tsx src/index.ts > /tmp/server.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:4000/health && exit 0
+            sleep 1
+          done
+          cat /tmp/server.log
+          exit 1
+
+      - name: End-to-end tests
+        run: bash scripts/run-tests.sh
+
+      - name: Server log
+        if: always()
+        run: cat /tmp/server.log || true
