@@ -1,3 +1,4 @@
+import { passwordResetRouter } from "./auth/passwordReset";
 import express, { type ErrorRequestHandler } from "express";
 import cors from "cors";
 import { createServer } from "http";
@@ -22,6 +23,7 @@ app.get("/health", async (_req, res) => {
 });
 
 app.use("/api/auth", authRouter);
+app.use("/api/auth", passwordResetRouter);
 app.use("/api", statsRouter);
 
 const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
