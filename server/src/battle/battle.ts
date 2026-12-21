@@ -39,7 +39,7 @@ export interface BattlePlayer {
   name: string;
 }
 
-type EndReason = "solved" | "time_up" | "forfeit" | "rounds";
+type EndReason = "solved" | "time_up" | "forfeit" | "rounds" | "admin";
 type RoundEndReason = "solved" | "both_solved" | "both_failed" | "time_up";
 
 export function pointsFor(remainingMs: number, roundMs: number, wrongSubmits: number) {
@@ -244,7 +244,7 @@ async function recordMatch(
   const p2User = room.player2UserId || null;
   const p1Won = winnerSocketId !== null && winnerSocketId === room.player1;
   const p2Won = winnerSocketId !== null && winnerSocketId === room.player2;
-  const rated = p1User !== null && p2User !== null && p1User !== p2User;
+  const rated = reason !== "admin" && p1User !== null && p2User !== null && p1User !== p2User;
   const changes: Record<string, number> = {};
 
   try {
@@ -325,6 +325,13 @@ async function endBattle(io: Server, roomId: string, winnerId: string | null, re
   io.in(roomId).socketsLeave(roomId);
   console.log(`🏆 Battle ${roomId.slice(0, 8)} ended: ${reason}, winner ${winnerId ?? "none"} (${room.score1}-${room.score2} pts)`);
   return true;
+}
+
+// Admin "force end" for stuck battles: ends as a draw with no rating change
+export async function adminEndBattle(io: Server, roomId: string) {
+  const room = await redis.hgetall(roomKey(roomId));
+  if (room.status !== "in_progress") return false;
+  return endBattle(io, roomId, null, "admin");
 }
 
 export function registerBattle(io: Server, socket: Socket) {

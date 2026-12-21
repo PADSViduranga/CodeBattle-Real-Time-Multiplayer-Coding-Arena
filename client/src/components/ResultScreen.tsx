@@ -44,7 +44,9 @@ export function ResultScreen({ end, myId, loggedIn, mode, problemTitle, rivalNam
       : { bg: "bg-rival", title: "So close!", mood: "search" as const };
 
   let subtitle: string;
-  if (end.reason === "forfeit") {
+  if (end.reason === "admin") {
+    subtitle = "An admin ended this battle. No rating change.";
+  } else if (end.reason === "forfeit") {
     subtitle = won ? `${rivalName} ran away. Victory by forfeit!` : "You gave up this one. The robot believes in you next time.";
   } else if (marathon) {
     subtitle = won

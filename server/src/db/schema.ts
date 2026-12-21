@@ -32,6 +32,7 @@ export const problems = pgTable("problems", {
   examples: jsonb("examples").$type<TestCase[]>().notNull(),
   tests: jsonb("tests").$type<TestCase[]>().notNull(),
   starterCode: jsonb("starter_code").$type<Record<LanguageId, string>>().notNull(),
+  hidden: boolean("hidden").notNull().default(false), // hidden = never picked for battles
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

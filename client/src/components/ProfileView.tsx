@@ -8,7 +8,7 @@ const RESULT_STYLE = {
   loss: { row: "bg-rival-tint", badge: "bg-rival" },
   draw: { row: "bg-sun-tint", badge: "bg-sun" },
 };
-const REASON = { solved: "solved", time_up: "time up", forfeit: "forfeit", rounds: "all rounds played" };
+const REASON = { solved: "solved", time_up: "time up", forfeit: "forfeit", rounds: "all rounds played", admin: "ended by admin" };
 
 export function ProfileView({ profile, isMe }: { profile: Profile; isMe: boolean }) {
   const s = profile.stats;

@@ -13,6 +13,7 @@ import { verifyToken, type AuthUser } from "./auth/jwt";
 import { blockBanned, loadAccount } from "./auth/guards";
 import { rateLimit } from "./lib/rateLimit";
 import { adminRouter } from "./admin/routes";
+import { setIo } from "./lib/io";
 import { accountRouter } from "./account/routes";
 import { profileRouter } from "./stats/profile";
 import { statsRouter } from "./stats/routes";
@@ -64,6 +65,7 @@ const httpServer = createServer(app);
 const io = new Server(httpServer, {
   cors: { origin: config.clientUrl },
 });
+setIo(io);
 
 // Optional login over WebSocket: valid token = logged-in user, no token = guest
 io.use((socket, next) => {

@@ -15,7 +15,7 @@ const RESULT_STYLE = {
   draw: { row: "bg-sun-tint", badge: "bg-sun" },
 };
 
-const REASON = { solved: "solved", time_up: "time up", forfeit: "forfeit", rounds: "all rounds played" };
+const REASON = { solved: "solved", time_up: "time up", forfeit: "forfeit", rounds: "all rounds played", admin: "ended by admin" };
 
 export default function HistoryPage() {
   const [user, setUser] = useState<User | null | undefined>(undefined); // undefined = still loading

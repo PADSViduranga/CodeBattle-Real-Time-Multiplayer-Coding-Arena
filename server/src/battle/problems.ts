@@ -12,7 +12,7 @@ export interface Problem {
 }
 
 // Same input-reading skeleton for every problem
-const STARTER: Record<LanguageId, string> = {
+export const STARTER: Record<LanguageId, string> = {
   python: "import sys\n\ndata = sys.stdin.read().split()\n# your code here\n",
   javascript: "const data = require('fs').readFileSync(0, 'utf8').trim().split(/\\s+/);\n// your code here\n",
   java:

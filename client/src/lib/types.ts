@@ -110,7 +110,7 @@ export interface RunOutput {
   durationMs: number;
 }
 
-export type EndReason = "solved" | "time_up" | "forfeit" | "rounds";
+export type EndReason = "solved" | "time_up" | "forfeit" | "rounds" | "admin";
 
 export interface BattleEnd {
   roomId: string;

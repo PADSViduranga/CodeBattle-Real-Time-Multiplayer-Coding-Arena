@@ -26,10 +26,11 @@ function pgError(err: unknown) {
   return { code: e?.code ?? e?.cause?.code, constraint: e?.constraint ?? e?.cause?.constraint ?? "" };
 }
 
-const publicUser = (u: { id: string; username: string; rating: number }) => ({
+const publicUser = (u: { id: string; username: string; rating: number; role?: string }) => ({
   id: u.id,
   username: u.username,
   rating: u.rating,
+  role: u.role ?? "player",
 });
 
 // Create a fresh one-time token, store only its hash, and email the link
