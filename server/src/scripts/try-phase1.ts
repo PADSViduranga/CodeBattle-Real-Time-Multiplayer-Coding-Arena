@@ -70,7 +70,7 @@ async function main() {
 
   // Queue spam over WebSocket
   const spam = io(SERVER, { transports: ["websocket"] });
-  await new Promise((r) => spam.once("connect", r));
+  await new Promise<void>((r) => spam.once("connect", () => r()));
   const slowDown = new Promise<string | null>((resolve) => {
     spam.once("queue:error", (e: { message: string }) => resolve(e.message));
     setTimeout(() => resolve(null), 3000);

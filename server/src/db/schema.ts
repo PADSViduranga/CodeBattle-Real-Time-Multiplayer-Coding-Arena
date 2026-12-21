@@ -16,6 +16,11 @@ export const users = pgTable("users", {
   role: varchar("role", { length: 16 }).$type<"player" | "admin">().notNull().default("player"),
   bannedAt: timestamp("banned_at", { withTimezone: true }), // null = not banned
   banReason: text("ban_reason"),
+  usernameChangedAt: timestamp("username_changed_at", { withTimezone: true }),
+  pendingEmail: varchar("pending_email", { length: 254 }), // new email waiting for confirmation
+  emailChangeTokenHash: text("email_change_token_hash"),
+  emailChangeExpiresAt: timestamp("email_change_expires_at", { withTimezone: true }),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }), // set = account deleted (anonymised)
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -41,6 +46,8 @@ export const matches = pgTable("matches", {
   winnerName: varchar("winner_name", { length: 20 }),
   endReason: varchar("end_reason", { length: 16 }).notNull(),
   mode: varchar("mode", { length: 16 }).notNull().default("quick"),
+  player1Language: varchar("player1_language", { length: 16 }),
+  player2Language: varchar("player2_language", { length: 16 }),
   player1Score: integer("player1_score"),
   player2Score: integer("player2_score"),
   player1RatingChange: integer("player1_rating_change"), // null = unrated

@@ -13,6 +13,8 @@ import { verifyToken, type AuthUser } from "./auth/jwt";
 import { blockBanned, loadAccount } from "./auth/guards";
 import { rateLimit } from "./lib/rateLimit";
 import { adminRouter } from "./admin/routes";
+import { accountRouter } from "./account/routes";
+import { profileRouter } from "./stats/profile";
 import { statsRouter } from "./stats/routes";
 
 // HTTP API (Express)
@@ -48,6 +50,8 @@ app.use("/api/auth", authRouter);
 app.use("/api/auth", passwordResetRouter);
 app.use("/api", statsRouter);
 app.use("/api/admin", adminRouter);
+app.use("/api/account", rateLimit({ name: "account", max: 30, windowMs: 15 * 60_000, key: byIp }), accountRouter);
+app.use("/api", profileRouter);
 
 const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   console.error("Unhandled error:", err);
@@ -77,6 +81,7 @@ io.use(async (socket, next) => {
   const user = socket.data.user as AuthUser | undefined;
   if (!user) return next();
   const account = await loadAccount(user.id).catch(() => null);
+  if (account?.deletedAt) return next(new Error("Invalid or expired token"));
   if (account?.bannedAt) return next(new Error("Account banned"));
   next();
 });

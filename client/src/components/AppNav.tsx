@@ -6,7 +6,7 @@ import { SoundToggle } from "@/components/ui/SoundToggle";
 import type { User } from "@/lib/types";
 
 interface AppNavProps {
-  active: "play" | "leaderboard" | "history";
+  active: "play" | "leaderboard" | "history" | "profile" | "settings" | "none";
   user: User | null;
   onLogout?: () => void;
 }
@@ -15,7 +15,7 @@ export function AppNav({ active, user, onLogout }: AppNavProps) {
   const links = [
     { key: "play", href: "/play", label: "Play" },
     { key: "leaderboard", href: "/leaderboard", label: "Leaderboard" },
-    ...(user ? [{ key: "history", href: "/history", label: "History" }] : []),
+    ...(user ? [{ key: "history", href: "/history", label: "History" }, { key: "profile", href: "/profile", label: "Profile" }] : []),
   ];
 
   return (
@@ -38,13 +38,14 @@ export function AppNav({ active, user, onLogout }: AppNavProps) {
           <SoundToggle />
           {user ? (
             <>
-              <span className="flex items-center gap-2.5 rounded-full border-[3px] border-ink bg-white py-1 pl-1 pr-3.5">
+              <Link href="/profile" aria-label="Your profile" className="cb-press flex items-center gap-2.5 rounded-full border-[3px] border-ink bg-white py-1 pl-1 pr-3.5">
                 <span className="flex h-9 w-9 items-center justify-center rounded-full bg-green font-display text-lg font-bold uppercase">
                   {user.username[0]}
                 </span>
                 <span className="text-[15px] font-extrabold">{user.username}</span>
                 <span className="rounded-full border-2 border-ink bg-sun px-2.5 py-0.5 text-sm font-extrabold">{user.rating}</span>
-              </span>
+              </Link>
+              <Link href="/settings" className="text-sm font-extrabold text-muted underline hover:text-ink">Settings</Link>
               {onLogout && (
                 <button onClick={onLogout} className="text-sm font-extrabold text-muted underline hover:text-ink">
                   Log out

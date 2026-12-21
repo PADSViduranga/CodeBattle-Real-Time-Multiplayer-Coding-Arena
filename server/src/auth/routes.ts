@@ -194,7 +194,7 @@ authRouter.post("/resend-verification", async (req, res) => {
 authRouter.get("/me", requireAuth, async (_req, res) => {
   const authUser = res.locals.user as AuthUser;
   const [user] = await db
-    .select({ id: users.id, username: users.username, email: users.email, rating: users.rating, createdAt: users.createdAt })
+    .select({ id: users.id, username: users.username, email: users.email, rating: users.rating, createdAt: users.createdAt, role: users.role, pendingEmail: users.pendingEmail, usernameChangedAt: users.usernameChangedAt })
     .from(users)
     .where(eq(users.id, authUser.id))
     .limit(1);

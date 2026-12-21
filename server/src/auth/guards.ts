@@ -6,7 +6,7 @@ import { verifyToken } from "./jwt";
 
 export async function loadAccount(userId: string) {
   const [row] = await db
-    .select({ id: users.id, username: users.username, role: users.role, bannedAt: users.bannedAt, banReason: users.banReason })
+    .select({ id: users.id, username: users.username, role: users.role, bannedAt: users.bannedAt, banReason: users.banReason, deletedAt: users.deletedAt })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
@@ -31,6 +31,10 @@ export async function blockBanned(req: Request, res: Response, next: NextFunctio
   const user = tokenUser(req);
   if (!user) return next();
   const account = await loadAccount(user.id);
+  if (account?.deletedAt) {
+    res.status(401).json({ error: "This account was deleted.", code: "ACCOUNT_DELETED" });
+    return;
+  }
   if (account?.bannedAt) {
     res.status(403).json(bannedBody(account.banReason));
     return;
@@ -49,7 +53,7 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
     res.status(403).json(bannedBody(account.banReason));
     return;
   }
-  if (!account || account.role !== "admin") {
+  if (!account || account.deletedAt || account.role !== "admin") {
     res.status(403).json({ error: "Admins only", code: "NOT_ADMIN" });
     return;
   }

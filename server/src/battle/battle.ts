@@ -288,6 +288,8 @@ async function recordMatch(
           mode: room.mode || "quick",
           player1Score: Number(room.score1 || 0),
           player2Score: Number(room.score2 || 0),
+          player1Language: room[`lang:${room.player1}`] || null,
+          player2Language: room[`lang:${room.player2}`] || null,
           player1RatingChange: p1Change,
           player2RatingChange: p2Change,
           startedAt: new Date(Number(room.startedAt)),
@@ -387,6 +389,8 @@ export function registerBattle(io: Server, socket: Socket) {
         socket.emit("battle:error", { message: "You already used your answer for this question — wait for the next one" });
         return;
       }
+
+      await redis.hset(roomKey(roomId), `lang:${socket.id}`, language); // for "favourite language" stats
 
       try {
         socket.emit("battle:submission_queued");

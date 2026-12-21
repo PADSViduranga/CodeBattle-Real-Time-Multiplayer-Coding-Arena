@@ -124,6 +124,11 @@ export interface User {
   id: string;
   username: string;
   rating: number;
+  role?: "player" | "admin";
+  email?: string | null;
+  pendingEmail?: string | null;
+  usernameChangedAt?: string | null;
+  createdAt?: string;
 }
 
 export interface LeaderboardEntry {
@@ -145,4 +150,40 @@ export interface MatchHistoryItem {
   mode?: BattleMode;
   myScore?: number | null;
   rivalScore?: number | null;
+}
+
+export interface ProfileMatch {
+  id: string;
+  problem: string;
+  opponent: string;
+  opponentIsUser: boolean;
+  result: "win" | "loss" | "draw";
+  ratingChange: number | null;
+  endReason: EndReason;
+  mode: BattleMode;
+  myScore: number | null;
+  rivalScore: number | null;
+  endedAt: string;
+}
+
+export interface Profile {
+  username: string;
+  rating: number;
+  rank: number | null;
+  memberSince: string;
+  role?: "player" | "admin";
+  stats: {
+    games: number;
+    wins: number;
+    losses: number;
+    draws: number;
+    winRate: number;
+    quickGames: number;
+    marathonGames: number;
+    bestStreak: number;
+    currentStreak: number;
+    favouriteLanguage: LanguageId | null;
+  };
+  ratingHistory: { at: string; rating: number }[];
+  recent: ProfileMatch[];
 }
