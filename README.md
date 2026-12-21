@@ -10,8 +10,8 @@ Built to show **WebSockets**, **Docker sandboxing**, **Redis** and **concurrency
 
 - **Two battle modes**
   - **Quick duel**: 1 question, 10 minutes, the first correct solve wins
-  - **Marathon**: 10 rounds of 2 minutes each, both players can score every round, the most points wins
-- **Speed-based points**: 100 points for an instant solve, down to 10 at the buzzer, −5 for each wrong submit (never below 10)
+  - **Marathon**: 10 questions, **one answer per player per question**. The first correct answer wins the round and the next question starts straight away. A wrong answer costs **20 points** and locks you out, so your rival gets their chance. Each question has 2 minutes, and **leftover time carries over** to the next question. The most points wins.
+- **Speed-based points**: 100 points for an instant solve, down to 10 at the buzzer. In Quick duel each wrong submit lowers the prize by 5 (never below 10); in Marathon a wrong answer costs 20 points.
 - **4 languages**: Python, JavaScript, Java and C++, with a Monaco editor
 - **Run before you submit**: try your code on your own input without being judged
 - **Live battle feed**: see when your rival runs code, submits, and how many tests they pass
@@ -102,7 +102,8 @@ sequenceDiagram
 | Two players join the queue at the same moment | Matchmaking is one **atomic Redis Lua script**: leave every queue, then take an opponent or wait |
 | Players picking different modes | One queue per mode (`mm:queue:quick`, `mm:queue:marathon`) |
 | A solve and the round timer firing together | The round is closed with **`HSETNX`**, so only the first one counts |
-| Scoring the same round twice | Points are awarded by a **Lua script** that checks the round is still open and the player hasn't scored yet |
+| Scoring the same round twice | Points and penalties are applied by **Lua scripts** that check the round is still open and the player hasn't answered yet |
+| Two answers from one player in Marathon | The player's single answer is claimed with **`HSETNX`** before judging |
 | Spamming Submit / Run | Per-player **`SET NX EX`** locks |
 | Too many submissions at once | A **BullMQ** worker pool with fixed concurrency (`SANDBOX_CONCURRENCY`) |
 | Two matches updating the same player's rating | One **PostgreSQL transaction** with `SELECT … FOR UPDATE`, rows always locked in the same order to avoid deadlocks |
@@ -194,6 +195,7 @@ npx tsx src/scripts/try-sandbox.ts        # sandbox verdicts and security
 npx tsx src/scripts/try-queue.ts          # 12 parallel jobs through BullMQ
 npx tsx src/scripts/try-modes.ts          # matchmaking modes, leaving the queue, disconnects
 npx tsx src/scripts/try-battle-checks.ts  # run, verdicts, double-submit lock, solve, forfeit
+npx tsx src/scripts/try-marathon.ts       # one answer per question, penalties, time bank
 npx tsx src/scripts/try-rated-battle.ts   # ELO changes, leaderboard and history
 npx tsx src/scripts/try-auth-flows.ts     # sign-up, email confirmation, login, password reset
 ~~~
