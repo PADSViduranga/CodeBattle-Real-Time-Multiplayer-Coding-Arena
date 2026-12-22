@@ -1,8 +1,9 @@
 import { eq, sql } from "drizzle-orm";
 
-const visible = eq(problems.hidden, false);
 import { db } from "./index";
 import { problems } from "./schema";
+
+const visible = eq(problems.hidden, false);
 
 export type ProblemRow = typeof problems.$inferSelect;
 
