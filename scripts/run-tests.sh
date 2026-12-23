@@ -11,7 +11,7 @@ if ! curl -sf http://localhost:4000/health > /dev/null; then
   exit 1
 fi
 
-SCRIPTS="${*:-try-sandbox try-queue try-modes try-battle-checks try-marathon try-auth-flows try-phase1 try-phase2 try-phase3 try-phase4}"
+SCRIPTS="${*:-try-sandbox try-queue try-modes try-battle-checks try-marathon try-auth-flows try-phase1 try-phase2 try-phase3 try-phase4 try-v21-phase1 try-v21-phase2 try-v21-phase3 try-v21-phase4 try-v21-phase5}"
 problems=0
 
 for t in $SCRIPTS; do

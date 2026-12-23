@@ -57,6 +57,13 @@
       "when": 1797872141391,
       "tag": "0007_problem_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798008823574,
+      "tag": "0008_levels_and_progress",
+      "breakpoints": true
     }
   ]
 }

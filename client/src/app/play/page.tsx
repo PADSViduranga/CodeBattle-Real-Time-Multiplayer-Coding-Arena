@@ -4,10 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
 import { getPlayerId, getSocket, reconnectSocket } from "@/lib/socket";
 import { clearToken, fetchMe } from "@/lib/auth";
-import { getPreferredLanguage, getPreferredMode, setPreferredLanguage, setPreferredMode } from "@/lib/prefs";
+import {
+  getPreferredLanguage, getPreferredLevel, getPreferredMode, setPreferredLanguage, setPreferredLevel, setPreferredMode,
+} from "@/lib/prefs";
 import { sfx } from "@/lib/sound";
 import type {
-  BattleEnd, BattleMode, BattleResume, BattleStart, LanguageId, ResumeState,
+  BattleEnd, BattleMode, BattleResume, Level, BattleStart, LanguageId, ResumeState,
   RoundEnd, RoundFailed, RoundInfo, RoundSolved, RoundStart, User,
 } from "@/lib/types";
 import { Splash } from "@/components/Splash";
@@ -31,6 +33,7 @@ export default function PlayPage() {
   const [splashTimedOut, setSplashTimedOut] = useState(false);
   const [language, setLanguage] = useState<LanguageId>(getPreferredLanguage);
   const [mode, setMode] = useState<BattleMode>(getPreferredMode);
+  const [level, setLevel] = useState<Level>(getPreferredLevel);
   const [guestName, setGuestName] = useState("");
   const [battle, setBattle] = useState<BattleStart | null>(null);
   const [round, setRound] = useState<RoundInfo | null>(null);
@@ -188,9 +191,14 @@ export default function PlayPage() {
     setPreferredMode(m);
   };
 
+  const chooseLevel = (l: Level) => {
+    setLevel(l);
+    setPreferredLevel(l);
+  };
+
   const findMatch = () => {
     setRoomError(null);
-    socket?.emit("queue:join", { name: guestName, mode });
+    socket?.emit("queue:join", { name: guestName, mode, level });
     setPhase("queued");
   };
 
@@ -201,7 +209,7 @@ export default function PlayPage() {
 
   const createRoom = () => {
     setRoomError(null);
-    socket?.emit("room:create", { name: guestName, mode });
+    socket?.emit("room:create", { name: guestName, mode, level });
   };
 
   const joinRoom = (code: string) => {
@@ -220,11 +228,11 @@ export default function PlayPage() {
   }
 
   if (phase === "queued") {
-    return <Searching user={user} guestName={guestName} language={language} mode={mode} onCancel={cancel} />;
+    return <Searching user={user} guestName={guestName} language={language} mode={mode} level={level} onCancel={cancel} />;
   }
 
   if (phase === "hosting" && hostCode) {
-    return <FriendRoom code={hostCode} expiresAt={hostExpiresAt} mode={mode} onCancel={cancelRoom} />;
+    return <FriendRoom code={hostCode} expiresAt={hostExpiresAt} mode={mode} level={level} onCancel={cancelRoom} />;
   }
 
   if (phase === "versus" && battle && myId) {
@@ -261,6 +269,7 @@ export default function PlayPage() {
         myScore={myId ? scores[myId] ?? 0 : 0}
         rivalScore={rivalId ? scores[rivalId] ?? 0 : 0}
         friendly={battle?.private ?? false}
+        progress={myId ? end.progress?.[myId] : undefined}
         onPlayAgain={() => {
           setBattle(null);
           setRound(null);
@@ -279,6 +288,8 @@ export default function PlayPage() {
       user={user}
       language={language}
       mode={mode}
+      level={level}
+      onLevel={chooseLevel}
       guestName={guestName}
       onGuestName={setGuestName}
       onLanguage={chooseLanguage}

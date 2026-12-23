@@ -27,7 +27,7 @@ jobs:
           NEXT_PUBLIC_SERVER_URL: http://localhost:4000
 
   server:
-    name: Server (types and end-to-end tests)
+    name: Server (types, production build and end-to-end tests)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -93,10 +93,15 @@ jobs:
           npm run db:migrate
           npm run db:seed
 
+      - name: Build the backend
+        working-directory: server
+        run: npm run build
+
+      # The tests run against the compiled build, exactly like production
       - name: Start the backend
         working-directory: server
         run: |
-          npx tsx src/index.ts > /tmp/server.log 2>&1 &
+          node dist/index.js > /tmp/server.log 2>&1 &
           for i in $(seq 1 30); do
             curl -sf http://localhost:4000/health && exit 0
             sleep 1

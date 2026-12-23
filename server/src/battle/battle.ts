@@ -11,6 +11,8 @@ import { isLanguageId } from "../sandbox/languages";
 import type { JudgeResult } from "../sandbox/judge";
 import { ratingChange } from "../rating/elo";
 import { toPublicProblem } from "./problems";
+import { LEVELS, levelOf, roundMsFor, type Level } from "./levels";
+import { achievementsForMatch, battleFacts, levelInfo, tierOf, xpFor, type Achievement, type MatchResult } from "../progress/progress";
 
 export type BattleMode = "quick" | "marathon";
 
@@ -30,6 +32,12 @@ const MAX_POINTS = 100;
 const MIN_POINTS = 10;
 const WRONG_PENALTY = 5;
 const WRONG_ANSWER_PENALTY = 20; // marathon: one answer per question, a wrong one costs points
+export const HINT_PENALTY = 15; // each hint lowers the points the player can win for that question
+const MAX_HINTS = 2;
+const COMBO_BONUS = 10; // marathon: extra points for winning rounds back to back
+const COMBO_MAX_BONUS = 30;
+export const REACTIONS = ["👏", "🔥", "😮", "😅", "🤔", "GG"];
+const REACTION_GAP_MS = 1500;
 
 const roomKey = (roomId: string) => `room:${roomId}`;
 const playerRoomKey = (socketId: string) => `player-room:${socketId}`;
@@ -81,6 +89,23 @@ const PENALTY_SCRIPT = `
   return tonumber(penalty)
 `;
 
+// Runs atomically in Redis: give the next hint only while the round is open and
+// current, the player hasn't solved it, and they still have hints left.
+// Returns the hint number, -1 when none are left, -2 when the round is over, -3 when already solved.
+const HINT_SCRIPT = `
+  local key, round, player, max = KEYS[1], ARGV[1], ARGV[2], tonumber(ARGV[3])
+  if redis.call("HEXISTS", key, "round" .. round .. "Done") == 1 then return -2 end
+  if redis.call("HGET", key, "round") ~= round then return -2 end
+  if redis.call("HEXISTS", key, "r" .. round .. ":solved:" .. player) == 1 then return -3 end
+  local n = redis.call("HINCRBY", key, "r" .. round .. ":hints:" .. player, 1)
+  if n > max then
+    redis.call("HINCRBY", key, "r" .. round .. ":hints:" .. player, -1)
+    return -1
+  end
+  redis.call("HINCRBY", key, "hintsTotal:" .. player, 1)
+  return n
+`;
+
 function setTimer(roomId: string, fn: () => void, ms: number) {
   clearTimeout(timers.get(roomId));
   timers.set(roomId, setTimeout(fn, ms));
@@ -117,7 +142,7 @@ async function beginRound(io: Server, roomId: string, index: number) {
   const mode: BattleMode = isBattleMode(room.mode) ? room.mode : "quick";
   // Base time plus whatever was left over from earlier questions
   const bonusMs = Number(room.bankMs || 0);
-  const durationMs = MODES[mode].roundMs + bonusMs;
+  const durationMs = roundMsFor(mode, levelOf(room.level)) + bonusMs;
   const endsAt = Date.now() + durationMs;
 
   await redis.hset(roomKey(roomId), {
@@ -132,11 +157,17 @@ async function beginRound(io: Server, roomId: string, index: number) {
   return { index, problem: toPublicProblem(problem), endsAt, durationMs, bonusMs };
 }
 
-export async function startBattle(io: Server, roomId: string, players: BattlePlayer[], mode: BattleMode) {
+export async function startBattle(
+  io: Server,
+  roomId: string,
+  players: BattlePlayer[],
+  mode: BattleMode,
+  level: Level = "beginner"
+) {
   const cfg = MODES[mode];
-  const problems = await getRandomProblems(cfg.rounds);
+  const problems = await getRandomProblems(cfg.rounds, LEVELS[level].difficulty);
   if (problems.length < cfg.rounds) {
-    io.to(roomId).emit("battle:error", { message: "Not enough problems for this mode. Run npm run db:seed." });
+    io.to(roomId).emit("battle:error", { message: "Not enough problems for this level. Run npm run db:seed." });
     io.in(roomId).socketsLeave(roomId);
     return;
   }
@@ -144,6 +175,7 @@ export async function startBattle(io: Server, roomId: string, players: BattlePla
   await redis.hset(roomKey(roomId), {
     status: "in_progress",
     mode,
+    level,
     totalRounds: String(cfg.rounds),
     problemIds: problems.map((p) => p.id).join(","),
     score1: "0",
@@ -159,8 +191,17 @@ export async function startBattle(io: Server, roomId: string, players: BattlePla
   if (!round) return;
 
   const isPrivate = (await redis.hget(roomKey(roomId), "private")) === "1";
-  io.to(roomId).emit("battle:start", { roomId, players, mode, private: isPrivate, totalRounds: cfg.rounds, roundMs: cfg.roundMs, round });
-  console.log(`🏁 ${mode} battle started in room ${roomId.slice(0, 8)} (${cfg.rounds} round${cfg.rounds > 1 ? "s" : ""})`);
+  io.to(roomId).emit("battle:start", {
+    roomId,
+    players,
+    mode,
+    level,
+    private: isPrivate,
+    totalRounds: cfg.rounds,
+    roundMs: roundMsFor(mode, level),
+    round,
+  });
+  console.log(`🏁 ${level} ${mode} battle started in room ${roomId.slice(0, 8)} (${cfg.rounds} round${cfg.rounds > 1 ? "s" : ""})`);
 }
 
 async function awardSolve(io: Server, roomId: string, index: number, playerId: string, submittedAt: number) {
@@ -170,16 +211,37 @@ async function awardSolve(io: Server, roomId: string, index: number, playerId: s
   const mode: BattleMode = isBattleMode(room.mode) ? room.mode : "quick";
   const remaining = Number(room.roundEndsAt) - submittedAt;
   const wrong = Number(room[`r${index}:wrong:${playerId}`] || 0);
-  const points = pointsFor(remaining, Number(room.roundDurationMs) || MODES[mode].roundMs, wrong);
+  const hintsUsed = Number(room[`r${index}:hints:${playerId}`] || 0);
+  let points = Math.max(
+    MIN_POINTS,
+    pointsFor(remaining, Number(room.roundDurationMs) || roundMsFor(mode, levelOf(room.level)), wrong) - HINT_PENALTY * hintsUsed
+  );
+
+  // Marathon combo: winning the previous round too adds a bonus that grows each time
+  let combo = 0;
+  let comboBonus = 0;
+  if (mode === "marathon") {
+    combo = room.comboPlayer === playerId ? Number(room.combo || 0) + 1 : 1;
+    comboBonus = Math.min(COMBO_MAX_BONUS, COMBO_BONUS * (combo - 1));
+    points += comboBonus;
+  }
   const field = playerId === room.player1 ? "score1" : "score2";
 
   const awarded = Number(
     await redis.eval(AWARD_SCRIPT, 1, roomKey(roomId), String(index), playerId, String(points), field)
   );
   if (awarded < 0) return;
+  if (mode === "marathon") await redis.hset(roomKey(roomId), { comboPlayer: playerId, combo: String(combo) });
+
+  // Remembered for achievements: how fast this solve was and the best combo so far
+  const roundStart = Number(room.roundEndsAt) - (Number(room.roundDurationMs) || roundMsFor(mode, levelOf(room.level)));
+  await redis.hset(roomKey(roomId), `r${index}:solveMs:${playerId}`, String(Math.max(0, submittedAt - roundStart)));
+  if (combo > Number(room[`maxCombo:${playerId}`] || 0)) await redis.hset(roomKey(roomId), `maxCombo:${playerId}`, String(combo));
 
   const after = await redis.hgetall(roomKey(roomId));
-  io.to(roomId).emit("battle:round_solved", { roomId, index, playerId, points: awarded, scores: scoresOf(after) });
+  io.to(roomId).emit("battle:round_solved", {
+    roomId, index, playerId, points: awarded, scores: scoresOf(after), hintsUsed, combo, comboBonus,
+  });
 
   // First correct answer wins the round straight away
   await finishRound(io, roomId, index, "solved");
@@ -215,6 +277,8 @@ async function finishRound(io: Server, roomId: string, index: number, reason: Ro
   // Finished early? The leftover time is added to the next question
   const carriedMs = reason === "time_up" ? 0 : Math.max(0, Number(room.roundEndsAt) - Date.now());
   if (carriedMs > 0) await redis.hset(roomKey(roomId), "bankMs", String(carriedMs));
+  // A round nobody won breaks the combo
+  if (reason !== "solved") await redis.hset(roomKey(roomId), { comboPlayer: "", combo: "0" });
 
   const roundPoints = roundPointsOf(room, index);
   const p1 = roundPoints[room.player1];
@@ -244,6 +308,14 @@ async function finishRound(io: Server, roomId: string, index: number, reason: Ro
   }, BREAK_MS);
 }
 
+export interface MatchProgress extends ReturnType<typeof levelInfo> {
+  xpGained: number;
+  leveledUp: boolean;
+  winStreak: number;
+  tier: string;
+  newAchievements: Achievement[];
+}
+
 // Saves the match and (if both players have accounts) updates ELO ratings,
 // all in ONE transaction. Returns rating changes keyed by socket id.
 async function recordMatch(
@@ -251,13 +323,15 @@ async function recordMatch(
   room: Record<string, string>,
   winnerSocketId: string | null,
   reason: EndReason
-): Promise<Record<string, number>> {
+): Promise<{ ratingChanges: Record<string, number>; progress: Record<string, MatchProgress> }> {
   const p1User = room.player1UserId || null;
   const p2User = room.player2UserId || null;
   const p1Won = winnerSocketId !== null && winnerSocketId === room.player1;
   const p2Won = winnerSocketId !== null && winnerSocketId === room.player2;
   const rated = reason !== "admin" && room.private !== "1" && p1User !== null && p2User !== null && p1User !== p2User;
   const changes: Record<string, number> = {};
+  const progress: Record<string, MatchProgress> = {};
+  const updated: { key: string; userId: string; result: MatchResult; xp: number; gained: number; winStreak: number; rating: number }[] = [];
 
   try {
     await db.transaction(async (tx) => {
@@ -298,6 +372,7 @@ async function recordMatch(
           winnerName: p1Won ? room.player1Name : p2Won ? room.player2Name : null,
           endReason: reason,
           mode: room.mode || "quick",
+          level: levelOf(room.level),
           player1Score: Number(room.score1 || 0),
           player2Score: Number(room.score2 || 0),
           player1Language: room[`lang:${room.player1}`] || null,
@@ -310,12 +385,60 @@ async function recordMatch(
 
       if (p1Change !== null) changes[room.player1] = p1Change;
       if (p2Change !== null) changes[room.player2] = p2Change;
+
+      // XP and win streaks are saved in the same transaction, for rated matches only
+      if (rated) {
+        const sides = [
+          { key: room.player1, userId: p1User as string, result: (p1Won ? "win" : p2Won ? "loss" : "draw") as MatchResult },
+          { key: room.player2, userId: p2User as string, result: (p2Won ? "win" : p1Won ? "loss" : "draw") as MatchResult },
+        ];
+        for (const side of sides) {
+          const gained = xpFor(side.result, battleFacts(room, side.key).solves, levelOf(room.level));
+          const won = side.result === "win";
+          const [row] = await tx
+            .update(users)
+            .set({
+              xp: sql`${users.xp} + ${gained}`,
+              winStreak: won ? sql`${users.winStreak} + 1` : 0,
+              bestStreak: won ? sql`greatest(${users.bestStreak}, ${users.winStreak} + 1)` : sql`${users.bestStreak}`,
+            })
+            .where(eq(users.id, side.userId))
+            .returning({ xp: users.xp, winStreak: users.winStreak, rating: users.rating });
+          if (row) updated.push({ ...side, xp: row.xp, gained, winStreak: row.winStreak, rating: row.rating });
+        }
+      }
     });
   } catch (err) {
     console.error("Failed to record match:", err);
   }
 
-  return changes;
+  // Achievements are a bonus: a problem here never undoes the saved match
+  for (const u of updated) {
+    let newAchievements: Achievement[] = [];
+    try {
+      newAchievements = await achievementsForMatch({
+        userId: u.userId,
+        result: u.result,
+        mode: room.mode || "quick",
+        level: levelOf(room.level),
+        winStreak: u.winStreak,
+        xp: u.xp,
+        facts: battleFacts(room, u.key),
+      });
+    } catch (err) {
+      console.error("Failed to check achievements:", err);
+    }
+    progress[u.key] = {
+      ...levelInfo(u.xp),
+      xpGained: u.gained,
+      leveledUp: levelInfo(u.xp).level > levelInfo(u.xp - u.gained).level,
+      winStreak: u.winStreak,
+      tier: tierOf(u.rating),
+      newAchievements,
+    };
+  }
+
+  return { ratingChanges: changes, progress };
 }
 
 async function endBattle(io: Server, roomId: string, winnerId: string | null, reason: EndReason) {
@@ -332,9 +455,9 @@ async function endBattle(io: Server, roomId: string, winnerId: string | null, re
     clearGrace(id);
   }
 
-  const ratingChanges = await recordMatch(roomId, room, winnerId, reason);
+  const { ratingChanges, progress } = await recordMatch(roomId, room, winnerId, reason);
 
-  io.to(roomId).emit("battle:end", { roomId, winnerId, reason, ratingChanges, scores: scoresOf(room) });
+  io.to(roomId).emit("battle:end", { roomId, winnerId, reason, ratingChanges, progress, scores: scoresOf(room) });
   io.in(roomId).socketsLeave(roomId);
   console.log(`🏆 Battle ${roomId.slice(0, 8)} ended: ${reason}, winner ${winnerId ?? "none"} (${room.score1}-${room.score2} pts)`);
   return true;
@@ -498,6 +621,55 @@ export function registerBattle(io: Server, socket: Socket) {
     }
   );
 
+  // Hints: up to 2 per question; each one lowers the points this player can win for it.
+  // Only the player who asks sees the text; the rival only learns that a hint was used.
+  socket.on("battle:hint", async (payload: { roomId?: string } = {}) => {
+    const roomId = payload.roomId;
+    if (!roomId) return;
+    const me = playerKey(socket);
+    const room = await redis.hgetall(roomKey(roomId));
+    if (room.status !== "in_progress" || (me !== room.player1 && me !== room.player2)) {
+      socket.emit("battle:error", { message: "Hints are only available during your battle" });
+      return;
+    }
+    if (room.mode === "marathon" && room[`r${room.round}:tried:${me}`]) {
+      socket.emit("battle:error", { message: "You already used your answer for this question" });
+      return;
+    }
+    const problem = await getProblemById(room.problemId);
+    const available = Math.min(MAX_HINTS, problem?.hints.length ?? 0);
+    if (!problem || available === 0) {
+      socket.emit("battle:error", { message: "This question has no hints" });
+      return;
+    }
+
+    const n = Number(await redis.eval(HINT_SCRIPT, 1, roomKey(roomId), room.round, me, String(available)));
+    if (n < 0) {
+      const message = n === -1 ? "No hints left for this question" : n === -3 ? "You already solved this one" : "This round is over";
+      socket.emit("battle:error", { message });
+      return;
+    }
+    socket.emit("battle:hint", {
+      index: Number(room.round),
+      number: n,
+      text: problem.hints[n - 1],
+      penalty: HINT_PENALTY,
+      left: available - n,
+    });
+    socket.to(roomId).emit("battle:opponent_hint", { playerId: me, number: n });
+  });
+
+  // Quick emoji reactions to the rival, at most one every 1.5 seconds per player
+  socket.on("battle:react", async (payload: { roomId?: string; emoji?: string } = {}) => {
+    const { roomId, emoji } = payload;
+    if (!roomId || typeof emoji !== "string" || !REACTIONS.includes(emoji)) return;
+    const me = playerKey(socket);
+    const [p1, p2, status] = await redis.hmget(roomKey(roomId), "player1", "player2", "status");
+    if (status !== "in_progress" || (me !== p1 && me !== p2)) return;
+    if (!(await redis.set(`react:${me}`, "1", "PX", REACTION_GAP_MS, "NX"))) return;
+    io.to(roomId).emit("battle:reaction", { playerId: me, emoji });
+  });
+
   // Give up on purpose
   socket.on("battle:forfeit", async (payload: { roomId?: string } = {}) => {
     const roomId = payload.roomId;
@@ -555,7 +727,9 @@ export async function resumeBattle(socket: Socket) {
   if (!problem) return;
   const index = Number(room.round);
   const mode: BattleMode = isBattleMode(room.mode) ? room.mode : "quick";
-  const durationMs = Number(room.roundDurationMs) || MODES[mode].roundMs;
+  const level = levelOf(room.level);
+  const baseMs = roundMsFor(mode, level);
+  const durationMs = Number(room.roundDurationMs) || baseMs;
   const solved = room[`r${index}:solved:${me}`];
   const failed = room[`r${index}:failed:${me}`];
 
@@ -563,19 +737,20 @@ export async function resumeBattle(socket: Socket) {
     battle: {
       roomId,
       mode,
+      level,
       private: room.private === "1",
       players: [
         { id: room.player1, name: room.player1Name },
         { id: room.player2, name: room.player2Name },
       ],
       totalRounds: Number(room.totalRounds || 1),
-      roundMs: MODES[mode].roundMs,
+      roundMs: baseMs,
       round: {
         index,
         problem: toPublicProblem(problem),
         endsAt: Number(room.roundEndsAt),
         durationMs,
-        bonusMs: Math.max(0, durationMs - MODES[mode].roundMs),
+        bonusMs: Math.max(0, durationMs - baseMs),
       },
     },
     scores: scoresOf(room),
@@ -583,6 +758,7 @@ export async function resumeBattle(socket: Socket) {
       solvedPoints: solved ? Number(solved) : null,
       failedPenalty: failed ? Number(failed) : null,
       attempted: Boolean(room[`r${index}:tried:${me}`]),
+      hints: problem.hints.slice(0, Number(room[`r${index}:hints:${me}`] || 0)),
     },
     roundOver: Boolean(room[`round${index}Done`]),
   });

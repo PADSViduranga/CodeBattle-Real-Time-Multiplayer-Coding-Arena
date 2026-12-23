@@ -3,18 +3,19 @@
 import { useEffect, useState } from "react";
 import { Mascot } from "@/components/ui/Mascot";
 import { Button } from "@/components/ui/Button";
-import { MODE_INFO } from "@/lib/prefs";
-import type { BattleMode } from "@/lib/types";
+import { LEVEL_INFO, MODE_INFO } from "@/lib/prefs";
+import type { BattleMode, Level } from "@/lib/types";
 
 interface FriendRoomProps {
   code: string;
   expiresAt: number;
   mode: BattleMode;
+  level: Level;
   onCancel: () => void;
 }
 
 // Shown to the host while waiting for their friend to join
-export function FriendRoom({ code, expiresAt, mode, onCancel }: FriendRoomProps) {
+export function FriendRoom({ code, expiresAt, mode, level, onCancel }: FriendRoomProps) {
   const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
 
@@ -41,7 +42,7 @@ export function FriendRoom({ code, expiresAt, mode, onCancel }: FriendRoomProps)
     <main className="flex min-h-screen flex-col items-center justify-center gap-8 bg-ground px-6 py-12 text-center">
       <Mascot mood="wink" size={130} className="cb-bob" />
       <div>
-        <p className="font-extrabold uppercase tracking-widest text-muted">Private room · {MODE_INFO[mode].label}</p>
+        <p className="font-extrabold uppercase tracking-widest text-muted">Private room · {MODE_INFO[mode].label} · {LEVEL_INFO[level].label}</p>
         <h1 className="mt-2 font-display text-[clamp(34px,5vw,52px)] font-bold">Send this code to your friend</h1>
       </div>
       <div aria-label={`Room code ${code.split("").join(" ")}`}

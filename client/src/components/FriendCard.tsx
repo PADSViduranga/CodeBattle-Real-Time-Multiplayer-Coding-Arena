@@ -3,18 +3,19 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { MODE_INFO } from "@/lib/prefs";
-import type { BattleMode } from "@/lib/types";
+import { LEVEL_INFO, MODE_INFO } from "@/lib/prefs";
+import type { BattleMode, Level } from "@/lib/types";
 
 interface FriendCardProps {
   connected: boolean;
   mode: BattleMode;
+  level: Level;
   onCreate: () => void;
   onJoin: (code: string) => void;
   error: string | null;
 }
 
-export function FriendCard({ connected, mode, onCreate, onJoin, error }: FriendCardProps) {
+export function FriendCard({ connected, mode, level, onCreate, onJoin, error }: FriendCardProps) {
   const [code, setCode] = useState("");
   const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
 
@@ -22,7 +23,7 @@ export function FriendCard({ connected, mode, onCreate, onJoin, error }: FriendC
     <Card className="cb-rise cb-d1 p-7">
       <h2 className="font-display text-[26px] font-semibold">Play a friend</h2>
       <p className="mt-1 font-bold text-muted">
-        A private room in your mode ({MODE_INFO[mode].label}). Friendly matches don&apos;t change your rating.
+        A private room with your settings ({MODE_INFO[mode].label} · {LEVEL_INFO[level].label}). Friendly matches don&apos;t change your rating.
       </p>
       <div className="mt-4 flex flex-wrap items-start gap-4">
         <Button variant="green" onClick={onCreate} disabled={!connected}>Create private room</Button>

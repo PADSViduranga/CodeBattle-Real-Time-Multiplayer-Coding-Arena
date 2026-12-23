@@ -8,6 +8,7 @@ import { redis } from "./lib/redis";
 import { registerMatchmaking } from "./matchmaking";
 import { registerBattle, resumeBattle } from "./battle/battle";
 import { registerFriends } from "./friends";
+import { registerSolo, soloRouter } from "./solo";
 import { assignPlayerKey, playerKey, playerSocketRoom } from "./lib/playerKey";
 import { startSubmissionWorker } from "./queue/worker";
 import { authRouter } from "./auth/routes";
@@ -55,6 +56,7 @@ app.use("/api", statsRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/account", rateLimit({ name: "account", max: 30, windowMs: 15 * 60_000, key: byIp }), accountRouter);
 app.use("/api", profileRouter);
+app.use("/api", soloRouter);
 
 const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   console.error("Unhandled error:", err);
@@ -110,6 +112,7 @@ io.on("connection", (socket) => {
   registerMatchmaking(io, socket);
   registerBattle(io, socket);
   registerFriends(io, socket);
+  registerSolo(io, socket);
   void resumeBattle(socket);
 
   socket.on("disconnect", (reason) => {

@@ -4,6 +4,7 @@ import { db } from "../db";
 import { matches, problems, users } from "../db/schema";
 import { requireAuth } from "../auth/routes";
 import type { AuthUser } from "../auth/jwt";
+import { levelInfo, tierOf } from "../progress/progress";
 
 export const statsRouter = Router();
 
@@ -19,13 +20,15 @@ statsRouter.get("/leaderboard", async (_req, res) => {
   )`.mapWith(Number);
 
   const rows = await db
-    .select({ username: users.username, rating: users.rating, gamesPlayed, wins })
+    .select({ username: users.username, rating: users.rating, xp: users.xp, gamesPlayed, wins })
     .from(users)
     .where(and(eq(users.emailVerified, true), isNull(users.deletedAt), sql`${gamesPlayed} > 0`))
     .orderBy(desc(users.rating), asc(users.createdAt))
     .limit(20);
 
-  res.json({ leaderboard: rows.map((row, i) => ({ rank: i + 1, ...row })) });
+  res.json({
+    leaderboard: rows.map((row, i) => ({ rank: i + 1, ...row, tier: tierOf(row.rating), level: levelInfo(row.xp).level })),
+  });
 });
 
 // The logged-in user's last 20 matches
@@ -45,6 +48,7 @@ statsRouter.get("/matches/me", requireAuth, async (_req, res) => {
       winnerName: matches.winnerName,
       endReason: matches.endReason,
       mode: matches.mode,
+      level: matches.level,
       player1Score: matches.player1Score,
       player2Score: matches.player2Score,
       endedAt: matches.endedAt,
@@ -67,6 +71,7 @@ statsRouter.get("/matches/me", requireAuth, async (_req, res) => {
       ratingChange: iAmPlayer1 ? m.player1RatingChange : m.player2RatingChange,
       endReason: m.endReason,
       mode: m.mode,
+      level: m.level,
       myScore: iAmPlayer1 ? m.player1Score : m.player2Score,
       rivalScore: iAmPlayer1 ? m.player2Score : m.player1Score,
       endedAt: m.endedAt,

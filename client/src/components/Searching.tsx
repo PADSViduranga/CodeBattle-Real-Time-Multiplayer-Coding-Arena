@@ -3,18 +3,19 @@
 import { useEffect, useState } from "react";
 import { Mascot } from "@/components/ui/Mascot";
 import { Button } from "@/components/ui/Button";
-import type { BattleMode, LanguageId, User } from "@/lib/types";
-import { LANGUAGE_LABELS, MODE_INFO } from "@/lib/prefs";
+import type { BattleMode, LanguageId, User, Level } from "@/lib/types";
+import { LANGUAGE_LABELS, MODE_INFO, LEVEL_INFO } from "@/lib/prefs";
 
 interface SearchingProps {
   user: User | null;
   guestName: string;
   language: LanguageId;
   mode: BattleMode;
+  level: Level;
   onCancel: () => void;
 }
 
-export function Searching({ user, guestName, language, mode, onCancel }: SearchingProps) {
+export function Searching({ user, guestName, language, mode, level, onCancel }: SearchingProps) {
   const [seconds, setSeconds] = useState(0);
 
   useEffect(() => {
@@ -30,7 +31,7 @@ export function Searching({ user, guestName, language, mode, onCancel }: Searchi
     <main className="relative flex min-h-screen flex-col items-center justify-center gap-9 overflow-hidden bg-ground px-6 py-12">
       <div className="cb-rise flex items-center gap-2.5 rounded-full border-[3px] border-ink bg-white px-5 py-2 font-extrabold shadow-chunky-sm">
         <span className="rounded-full border-2 border-ink bg-green px-2.5 text-[13px]">{user ? "RANKED" : "GUEST"}</span>
-        {MODE_INFO[mode].label} · {MODE_INFO[mode].detail} · {LANGUAGE_LABELS[language]}
+        {LEVEL_INFO[level].label} · {MODE_INFO[mode].label} · {LANGUAGE_LABELS[language]}
       </div>
 
       <div className="flex w-full max-w-[1060px] flex-wrap items-center justify-center gap-10">

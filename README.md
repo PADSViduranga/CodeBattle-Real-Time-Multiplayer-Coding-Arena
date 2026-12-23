@@ -11,9 +11,14 @@ Built to show **WebSockets**, **Docker sandboxing**, **Redis** and **concurrency
 ## Features
 
 ### Playing
-- **Quick duel**: 1 question, 10 minutes. The first correct solve wins.
-- **Marathon**: 10 questions, **one answer per player per question**. The first correct answer wins the round and the next question starts straight away. A wrong answer costs **20 points** and locks you out, so your rival gets their chance. Each question has 2 minutes, and **leftover time carries over** to the next one. The most points wins.
+- **Three levels**: **Beginner**, **Intermediate** and **Advanced**, with 42 problems (17 easy, 12 medium, 13 hard). You are only matched with players at the same level.
+- **Quick duel**: 1 question, the first correct solve wins. 10, 12 or 15 minutes depending on the level.
+- **Marathon**: 10 questions, **one answer per player per question**. The first correct answer wins the round and the next question starts straight away. A wrong answer costs **20 points** and locks you out, so your rival gets their chance. Each question has 2, 3 or 4 minutes depending on the level, and **leftover time carries over** to the next one. Winning rounds back to back builds a **combo**: +10, then +20, up to +30 bonus points. The most points wins.
 - **Speed-based points**: 100 for an instant solve, down to 10 at the buzzer.
+- **Hints**: up to 2 per question, each costing 15 points. Only you see the hint; your rival is told you used one.
+- **Emoji reactions**: 👏 🔥 😮 😅 🤔 GG during a battle, with a short cooldown.
+- **Practice**: solo problems at any level with free hints, no rating.
+- **Daily Challenge**: one Intermediate problem a day for everyone, timed from the moment you open it, with a daily leaderboard, a daily streak and +25 XP.
 - **Play a friend**: create a private room, share the 6-character code or invite link, and play in your chosen mode. Friendly matches are unrated.
 - **Rejoin after a refresh**: if you refresh or lose connection, you have 20 seconds to come back to the same battle, with your code, score and timer intact. Your rival sees a countdown.
 - **4 languages**: Python, JavaScript, Java and C++, in a Monaco editor.
@@ -27,6 +32,11 @@ Built to show **WebSockets**, **Docker sandboxing**, **Redis** and **concurrency
 - **Public profiles** for every player, linked from the leaderboard
 - **Settings**: change password, change email (confirmed at the new address), change username (once every 30 days), delete account
 - **ELO rating**, leaderboard and match history
+
+### Progress
+- **XP and player levels**: from Level 1 Rookie to Level 10 Legend. Win 40, draw 20, loss 10, +5 per question solved, ×1.25 at Intermediate and ×1.5 at Advanced. Only rated matches give XP.
+- **Ranked tiers** from your rating: Bronze, Silver, Gold, Platinum and Diamond
+- **Win streaks** 🔥 and **10 achievements**: First Victory, On Fire, Unstoppable, Speed Demon, Pure Skill, Marathon Runner, Combo King, Polyglot, Rising Star and Daily Habit
 
 ### Admin panel
 - **Dashboard**: players, sign-ups today, players online, live battles, queues, sandbox jobs, recent admin actions
@@ -120,7 +130,9 @@ sequenceDiagram
 | Problem | Solution |
 |---|---|
 | Two players join the queue at the same moment | Matchmaking is one **atomic Redis Lua script**: leave every queue, then take an opponent or wait |
-| Players picking different modes | One queue per mode (`mm:queue:quick`, `mm:queue:marathon`) |
+| Players picking different modes or levels | One queue per mode and level (for example `mm:queue:marathon:advanced`) |
+| Asking for more hints than allowed | A **Lua script** counts hints per player per round and refuses past the limit, only while the round is open |
+| Spamming emoji reactions | A per-player **`SET NX PX`** cooldown |
 | A solve and the round timer firing together | The round is closed with **`HSETNX`**, so only the first one counts |
 | Scoring or penalising a round twice | Points and penalties are applied by **Lua scripts** that check the round is still open and the player hasn't answered yet |
 | Two answers from one player in Marathon | The player's single answer is claimed with **`HSETNX`** before judging |
@@ -128,7 +140,9 @@ sequenceDiagram
 | A refresh looking like a new player | Players have a **stable id** (account id, or a guest id kept in the browser); a 20-second grace timer holds their seat |
 | Spamming Submit, Run or the queue | Per-player **`SET NX EX`** locks and Redis rate limits (atomic `INCR` + expiry) |
 | Too many submissions at once | A **BullMQ** worker pool with fixed concurrency (`SANDBOX_CONCURRENCY`) |
-| Two matches updating the same player's rating | One **PostgreSQL transaction** with `SELECT … FOR UPDATE`, rows always locked in the same order |
+| Two matches updating the same player's rating | One **PostgreSQL transaction** with `SELECT … FOR UPDATE`, rows always locked in the same order; XP and win streaks are saved in the same transaction |
+| Earning an achievement twice | A primary key on (player, achievement) with `ON CONFLICT DO NOTHING` |
+| Solving the Daily Challenge twice | A primary key on (day, player): only the first solve counts; the start time is saved once with `HSETNX` |
 | Two clicks on the same reset or email-change link | The update only succeeds while the token is still present |
 
 ---
@@ -219,7 +233,7 @@ Open http://localhost:3000/play in two windows (one private), pick the same mode
 The project has scripted end-to-end tests. With the backend running:
 
 ~~~bash
-bash scripts/run-tests.sh              # all of them, about 3 minutes
+bash scripts/run-tests.sh              # all of them, about 6 minutes
 bash scripts/run-tests.sh try-phase4   # only some
 ~~~
 
@@ -232,8 +246,13 @@ bash scripts/run-tests.sh try-phase4   # only some
 | `try-phase2` | Profiles, settings, email change, account deletion |
 | `try-phase3` | Admin dashboard, users, problems editor, live battles |
 | `try-phase4` | Rejoin after refresh, private rooms |
+| `try-v21-phase1` | The 42 problems and their hints; every new problem checked with a reference solution |
+| `try-v21-phase2` | Levels in matchmaking and private rooms |
+| `try-v21-phase3` | Hints, emoji reactions, Marathon combos |
+| `try-v21-phase4` | XP, player levels, tiers, win streaks, achievements |
+| `try-v21-phase5` | Practice and the Daily Challenge |
 
-**GitHub Actions** runs type checks, lint and the production build for the client, and the full end-to-end suite against fresh Postgres, Redis, Mailpit and Docker sandbox containers on every push.
+**GitHub Actions** runs type checks, lint and the production build for the client, and builds and starts the compiled backend (exactly as in production), then runs the full end-to-end suite against fresh Postgres, Redis, Mailpit and Docker sandbox containers on every push.
 
 ---
 
@@ -256,6 +275,7 @@ bash scripts/run-tests.sh try-phase4   # only some
 | POST | `/api/account/confirm-email` | Confirm a new email address |
 | GET | `/api/leaderboard` | Top 20 confirmed players with games |
 | GET | `/api/matches/me` | Your last 20 matches |
+| GET | `/api/daily` | Today's Daily Challenge leaderboard |
 | GET | `/api/admin/*` | Admin panel (dashboard, users, problems, matches, live battles) |
 | GET | `/health` | Server and Redis status |
 
@@ -263,16 +283,20 @@ bash scripts/run-tests.sh try-phase4   # only some
 
 | Direction | Event | Meaning |
 |---|---|---|
-| client → server | `queue:join` `{ name, mode }` / `queue:leave` | Matchmaking |
-| client → server | `room:create` / `room:join` `{ code }` / `room:cancel` | Private rooms |
+| client → server | `queue:join` `{ name, mode, level }` / `queue:leave` | Matchmaking |
+| client → server | `room:create` `{ mode, level }` / `room:join` `{ code }` / `room:cancel` | Private rooms |
 | client → server | `battle:run` / `battle:submit` / `battle:forfeit` | Battle actions |
+| client → server | `battle:hint` / `battle:react` `{ emoji }` | Hints and reactions |
+| client → server | `solo:start` `{ kind, level }` / `solo:hint` / `solo:run` / `solo:submit` | Practice and the Daily Challenge |
 | server → client | `welcome` | Your stable player id |
 | server → client | `room:created` / `room:error` | Private room code or problem |
 | server → client | `match:found`, `battle:start`, `battle:resume` | Battle starts, or you rejoin one |
 | server → client | `battle:progress`, `battle:opponent_submitted`, `battle:opponent_ran` | Live feed |
 | server → client | `battle:opponent_disconnected` / `battle:opponent_reconnected` | Rival connection status |
 | server → client | `battle:round_solved`, `battle:round_failed`, `battle:round_end`, `battle:round_start` | Round flow and points |
-| server → client | `battle:end` | Final result, scores and rating changes |
+| server → client | `battle:hint`, `battle:opponent_hint`, `battle:reaction` | Hints and reactions |
+| server → client | `battle:end` | Final result, scores, rating changes, XP, streaks and new achievements |
+| server → client | `solo:problem`, `solo:hint`, `solo:run_result`, `solo:result`, `solo:error` | Practice and the Daily Challenge |
 
 ---
 
@@ -284,7 +308,7 @@ code-battle/
 ├── scripts/run-tests.sh       end-to-end test runner
 ├── client/                    Next.js frontend
 │   └── src/
-│       ├── app/               pages: /, /play, /leaderboard, /history, /profile, /u/[username],
+│       ├── app/               pages: /, /play, /practice, /daily, /leaderboard, /history, /profile, /u/[username],
 │       │                      /settings, /admin, /verify-email, /reset-password, /confirm-email
 │       ├── components/        lobby, battle, results, private rooms, profile, admin panel, UI kit
 │       └── lib/               socket, auth, account, admin, sounds, types, preferences
@@ -294,7 +318,8 @@ code-battle/
 │       ├── admin/             admin API
 │       ├── account/           account settings and email change
 │       ├── auth/              register, login, email confirmation, password reset, JWT, guards
-│       ├── battle/            rounds, points, rejoin, problems
+│       ├── battle/            rounds, points, levels, hints, reactions, rejoin, problems
+│       ├── progress/          XP, player levels, tiers, achievements
 │       ├── db/                schema and queries
 │       ├── lib/               Redis, rate limits, player ids, mailer
 │       ├── queue/             BullMQ queue and worker
@@ -303,6 +328,7 @@ code-battle/
 │       ├── stats/             leaderboard, history, profiles
 │       ├── matchmaking.ts     Redis matchmaking per mode
 │       ├── friends.ts         private rooms with invite codes
+│       ├── solo.ts            Practice and the Daily Challenge
 │       └── scripts/           seed, admin command and test scripts
 ├── sandbox/cpp/               Dockerfile for the C++ image
 └── docker-compose.yml         Postgres, Redis, Mailpit
