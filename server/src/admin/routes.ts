@@ -267,10 +267,10 @@ const plays = sql<number>`(select count(*) from matches m where m.problem_id = p
 adminRouter.get("/problems", async (_req, res) => {
   const rows = await db
     .select({ id: problems.id, kind: problems.kind, title: problems.title, difficulty: problems.difficulty, hidden: problems.hidden,
-      tests: problems.tests, createdAt: problems.createdAt, plays })
+      tests: sql<number>`jsonb_array_length(${problems.tests})`, createdAt: problems.createdAt, plays })
     .from(problems)
     .orderBy(desc(problems.createdAt));
-  res.json({ problems: rows.map((p) => ({ ...p, tests: p.tests.length })) });
+  res.json({ problems: rows });
 });
 
 adminRouter.get("/problems/:id", async (req, res) => {

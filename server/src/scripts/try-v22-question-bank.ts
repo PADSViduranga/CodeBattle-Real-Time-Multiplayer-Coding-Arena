@@ -83,18 +83,35 @@ async function checkBank() {
     .where(eq(problems.hidden, false))
     .groupBy(problems.kind, problems.difficulty);
   const total = counts.reduce((a, r) => a + Number(r.n), 0);
-  ok(total >= 1000, "The question bank has 1000+ questions", String(total));
+  ok(total >= 4000, "The question bank has 4000+ questions", String(total));
+  const codeShort = ["easy", "medium", "hard"].filter(
+    (d) => (counts.find((r) => r.kind === "code" && r.difficulty === d)?.n ?? 0) < 1000
+  );
+  ok(codeShort.length === 0, "Every level has 1000+ coding problems", codeShort.join(", ") || "all there");
   const missing = ["fix", "blank", "output", "choice"].flatMap((k) =>
     ["easy", "medium", "hard"].filter((d) => !counts.some((r) => r.kind === k && r.difficulty === d)).map((d) => `${k}/${d}`)
   );
   ok(missing.length === 0, "Every new kind has questions at every level", missing.join(", ") || "all there");
 
-  const rows = await db.select().from(problems).where(sql`${problems.kind} <> 'code'`);
-  const leaks = rows.filter((r) => {
+  const all = await db.select().from(problems);
+  const rows = all.filter((r) => r.kind !== "code");
+  const leaks = all.filter((r) => {
     const pub = JSON.stringify(toPublicProblem(r));
     return "answer" in toPublicProblem(r).content || "solution" in toPublicProblem(r).content || pub.includes('"tests"');
   });
-  ok(leaks.length === 0, "No answers, solutions or hidden tests are sent to players", `${rows.length} checked`);
+  ok(leaks.length === 0, "No answers, solutions or hidden tests are sent to players", `${all.length} checked`);
+
+  // A few generated coding problems through the real sandbox, two per level
+  const generated = all.filter((r) => r.kind === "code" && r.content.solution);
+  let codeOk = 0;
+  const picks = ["easy", "medium", "hard"].flatMap((d) => sample(generated.filter((r) => r.difficulty === d), 2));
+  for (const r of picks) {
+    const res = await judge("python", r.content.solution!, r.tests);
+    if (res.passed === res.total) codeOk++;
+    else console.log(`   ${r.id}: ${res.verdict} ${res.passed}/${res.total}`);
+  }
+  ok(codeOk === picks.length, "Generated coding problems pass with their reference solution", `${codeOk}/${picks.length}`);
+  ok(generated.every((r) => r.starterCode.python?.length > 0), "Generated coding problems have starter code");
   ok(rows.every((r) => r.hints.length === 2), "Every bank question has 2 hints");
 
   // A few fix and blank questions through the real sandbox

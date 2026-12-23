@@ -12,8 +12,8 @@ Built to show **WebSockets**, **Docker sandboxing**, **Redis** and **concurrency
 
 ### Playing
 - **Three levels**: **Beginner**, **Intermediate** and **Advanced**. You are only matched with players at the same level.
-- **1,062 questions in five formats**, picked at random for every round:
-  - 💻 **Write code**: 42 classic problems, in any of the 4 languages
+- **4,185 questions in five formats**, picked at random for every round:
+  - 💻 **Write code**: 3,165 problems in any of the 4 languages: the 42 classics plus 3,123 more (1,023 Beginner, 1,059 Intermediate, 1,041 Advanced)
   - 🐞 **Fix the bug**: 213 programs with one wrong line
   - ✏️ **Fill the blank**: 251 programs with one missing line
   - 🔮 **Predict the output**: 409 short programs, type exactly what they print
@@ -263,7 +263,7 @@ bash scripts/run-tests.sh try-phase4                            # only some
 | `try-v21-phase3` | Hints, emoji reactions, Marathon combos |
 | `try-v21-phase4` | XP, player levels, tiers, win streaks, achievements |
 | `try-v21-phase5` | Practice and the Daily Challenge |
-| `try-v22-question-bank` | The 1,000+ question bank: no answers leak, fix and blank questions checked in the sandbox, every format in Practice and in battles |
+| `try-v22-question-bank` | The question bank: 1,000+ coding problems per level, no answers leak, sample questions checked in the sandbox, every format in Practice and in battles |
 
 **GitHub Actions** runs type checks, lint and the production build for the client, and builds and starts the compiled backend (exactly as in production), then runs the full end-to-end suite against fresh Postgres, Redis, Mailpit and Docker sandbox containers on every push.
 
@@ -327,7 +327,7 @@ code-battle/
 │       └── lib/               socket, auth, account, admin, sounds, types, preferences
 ├── server/                    Node.js backend
 │   ├── drizzle/               database migrations
-│   ├── data/questions/        the question bank: fix, blank, output and choice questions (JSON)
+│   ├── data/questions/        the question bank: code, fix, blank, output and choice questions (JSON)
 │   └── src/
 │       ├── admin/             admin API
 │       ├── account/           account settings and email change

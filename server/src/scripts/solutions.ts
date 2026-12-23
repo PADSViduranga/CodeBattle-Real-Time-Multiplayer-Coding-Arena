@@ -1,4 +1,7 @@
 // Correct Python solutions for every seeded problem (used by the test scripts)
+import fs from "node:fs";
+import path from "node:path";
+
 export const SOLUTIONS: Record<string, string> = {
   "sum-two": "a, b = map(int, input().split())\nprint(a + b)",
   "reverse-string": "print(input()[::-1])",
@@ -52,3 +55,10 @@ Object.assign(SOLUTIONS, {
   "max-subarray": "import sys\nd = list(map(int, sys.stdin.read().split()))\nn = d[0]\nbest = cur = d[1]\nfor x in d[2:1 + n]:\n    cur = max(x, cur + x)\n    best = max(best, cur)\nprint(best)",
   "longest-palindrome": "s = input().strip()\nbest = 0\nfor c in range(len(s)):\n    for l, r in ((c, c), (c, c + 1)):\n        while l >= 0 and r < len(s) and s[l] == s[r]:\n            l -= 1\n            r += 1\n        best = max(best, r - l - 1)\nprint(best)",
 });
+
+// The generated coding problems in the question bank carry their own Python solution
+const bank = JSON.parse(fs.readFileSync(path.join(__dirname, "../../data/questions/code.json"), "utf8")) as {
+  id: string;
+  content: { solution: string };
+}[];
+for (const p of bank) SOLUTIONS[p.id] = p.content.solution;

@@ -3,20 +3,23 @@ import path from "node:path";
 import { sql } from "drizzle-orm";
 import { db, pool } from "../db";
 import { problems } from "../db/schema";
-import { PROBLEMS } from "../battle/problems";
+import { PROBLEMS, STARTER } from "../battle/problems";
 
 type NewProblem = typeof problems.$inferInsert;
 
-// The question bank (fix the bug, fill in the blank, predict the output, multiple choice)
-// lives in server/data/questions, one JSON file per kind
+// The question bank (more coding problems, fix the bug, fill in the blank, predict the output,
+// multiple choice) lives in server/data/questions, one JSON file per kind
 const BANK_DIR = path.join(__dirname, "../../data/questions");
-const BANK_FILES = ["fix.json", "blank.json", "output.json", "choice.json"];
+const BANK_FILES = ["code.json", "fix.json", "blank.json", "output.json", "choice.json"];
 
 function loadBank(): NewProblem[] {
   const rows: NewProblem[] = [];
   for (const file of BANK_FILES) {
     const items = JSON.parse(fs.readFileSync(path.join(BANK_DIR, file), "utf8")) as NewProblem[];
-    for (const item of items) rows.push({ ...item, starterCode: {} as NewProblem["starterCode"] });
+    for (const item of items) {
+      // Coding problems get the usual starter code; the other kinds don't use it
+      rows.push({ ...item, starterCode: item.kind === "code" ? STARTER : ({} as NewProblem["starterCode"]) });
+    }
   }
   return rows;
 }
