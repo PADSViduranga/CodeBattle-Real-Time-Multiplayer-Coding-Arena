@@ -8,10 +8,12 @@ import { SoloScreen } from "@/components/SoloScreen";
 import { clearToken, fetchMe } from "@/lib/auth";
 import { fetchDaily, formatDuration } from "@/lib/daily";
 import { getSocket, reconnectSocket } from "@/lib/socket";
+import { useMounted } from "@/lib/useMounted";
 import { LANGUAGE_LABELS, getPreferredLanguage } from "@/lib/prefs";
 import type { DailyBoard, User } from "@/lib/types";
 
 export default function DailyPage() {
+  const mounted = useMounted();
   const [socket] = useState<Socket | null>(() => (typeof window === "undefined" ? null : getSocket()));
   const [user, setUser] = useState<User | null | undefined>(undefined); // undefined = still loading
   const [board, setBoard] = useState<DailyBoard | null>(null);
@@ -31,6 +33,8 @@ export default function DailyPage() {
     setUser(null);
     reconnectSocket();
   };
+
+  if (!mounted) return <div className="min-h-screen bg-ground" />;
 
   return (
     <div className="min-h-screen bg-ground">
