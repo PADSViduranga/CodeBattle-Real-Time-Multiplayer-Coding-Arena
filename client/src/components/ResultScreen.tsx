@@ -5,7 +5,8 @@ import { useEffect } from "react";
 import { Mascot } from "@/components/ui/Mascot";
 import { Button } from "@/components/ui/Button";
 import { sfx } from "@/lib/sound";
-import type { BattleEnd, BattleMode } from "@/lib/types";
+import { XpBar } from "@/components/XpBar";
+import type { BattleEnd, BattleMode, MatchProgress } from "@/lib/types";
 
 const CONFETTI = [
   "left-[6%] top-[8%] bg-green", "left-[14%] top-[30%] bg-rival rounded-full", "left-[9%] top-[62%] bg-white",
@@ -26,9 +27,10 @@ interface ResultScreenProps {
   rivalScore: number;
   onPlayAgain: () => void;
   friendly?: boolean;
+  progress?: MatchProgress;
 }
 
-export function ResultScreen({ end, myId, loggedIn, mode, problemTitle, rivalName = "your rival", myScore, rivalScore, onPlayAgain, friendly = false }: ResultScreenProps) {
+export function ResultScreen({ end, myId, loggedIn, mode, problemTitle, rivalName = "your rival", myScore, rivalScore, onPlayAgain, friendly = false, progress }: ResultScreenProps) {
   const won = end.winnerId !== null && end.winnerId === myId;
   const draw = end.winnerId === null;
   const change = myId ? end.ratingChanges?.[myId] : undefined;
@@ -108,6 +110,36 @@ export function ResultScreen({ end, myId, loggedIn, mode, problemTitle, rivalNam
           <p className="mx-auto mt-6 inline-block rounded-full border-[3px] border-ink bg-ground px-4 py-2 font-extrabold">
             {friendly ? "Friendly match · no rating change" : <>Unrated match{loggedIn ? " (your rival was a guest)" : " · log in to earn rating"}</>}
           </p>
+        )}
+
+        {progress && (
+          <div className="mt-6 rounded-[22px] border-[3px] border-ink bg-ground p-4 text-left">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-extrabold">
+              <span className="font-display text-2xl">+{progress.xpGained} XP</span>
+              <span className="flex flex-wrap gap-2">
+                {progress.winStreak >= 2 && (
+                  <span className="rounded-full border-2 border-ink bg-sun px-2.5 py-0.5">🔥 {progress.winStreak} wins in a row</span>
+                )}
+                <span className="rounded-full border-2 border-ink bg-white px-2.5 py-0.5">{progress.tier}</span>
+              </span>
+            </div>
+            {progress.leveledUp && (
+              <p className="cb-wiggle mt-2 font-display text-2xl font-bold">🎉 Level up! You are now a {progress.name}</p>
+            )}
+            <div className="mt-3"><XpBar info={progress} /></div>
+            {progress.newAchievements.length > 0 && (
+              <div className="mt-4">
+                <div className="text-sm font-extrabold text-muted">New achievement{progress.newAchievements.length > 1 ? "s" : ""}!</div>
+                <ul className="mt-2 flex flex-wrap gap-2">
+                  {progress.newAchievements.map((a) => (
+                    <li key={a.code} className="cb-rise rounded-2xl border-[3px] border-ink bg-sun px-3 py-1.5 font-extrabold" title={a.description}>
+                      {a.emoji} {a.title}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
         )}
 
         <div className="mt-7 flex flex-wrap gap-3">

@@ -8,6 +8,7 @@ import { redis } from "../lib/redis";
 import { sendVerificationEmail } from "../lib/mailer";
 import { signToken, verifyToken, type AuthUser } from "./jwt";
 import { bannedBody } from "./guards";
+import { levelInfo, tierOf } from "../progress/progress";
 
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -195,7 +196,7 @@ authRouter.post("/resend-verification", async (req, res) => {
 authRouter.get("/me", requireAuth, async (_req, res) => {
   const authUser = res.locals.user as AuthUser;
   const [user] = await db
-    .select({ id: users.id, username: users.username, email: users.email, rating: users.rating, createdAt: users.createdAt, role: users.role, pendingEmail: users.pendingEmail, usernameChangedAt: users.usernameChangedAt })
+    .select({ id: users.id, username: users.username, email: users.email, rating: users.rating, xp: users.xp, winStreak: users.winStreak, createdAt: users.createdAt, role: users.role, pendingEmail: users.pendingEmail, usernameChangedAt: users.usernameChangedAt })
     .from(users)
     .where(eq(users.id, authUser.id))
     .limit(1);
@@ -204,5 +205,5 @@ authRouter.get("/me", requireAuth, async (_req, res) => {
     res.status(404).json({ error: "User not found" });
     return;
   }
-  res.json({ user });
+  res.json({ user: { ...user, level: levelInfo(user.xp), tier: tierOf(user.rating) } });
 });

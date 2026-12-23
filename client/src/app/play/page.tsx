@@ -269,6 +269,7 @@ export default function PlayPage() {
         myScore={myId ? scores[myId] ?? 0 : 0}
         rivalScore={rivalId ? scores[rivalId] ?? 0 : 0}
         friendly={battle?.private ?? false}
+        progress={myId ? end.progress?.[myId] : undefined}
         onPlayAgain={() => {
           setBattle(null);
           setRound(null);

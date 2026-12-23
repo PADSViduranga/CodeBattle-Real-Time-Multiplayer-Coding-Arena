@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { AppNav } from "@/components/AppNav";
 import { clearToken, fetchMe } from "@/lib/auth";
 import { fetchLeaderboard } from "@/lib/stats";
+import { TIER_STYLE } from "@/lib/prefs";
 import type { LeaderboardEntry, User } from "@/lib/types";
 
 const PODIUM = [
@@ -68,6 +69,7 @@ export default function LeaderboardPage() {
                     <Link href={`/u/${encodeURIComponent(p.username)}`} className="hover:underline">{p.username}</Link> {me && <span className="text-[13px] text-green-dark">(you)</span>}
                   </div>
                   <div className="font-code font-semibold text-muted">{p.rating}</div>
+                  {p.tier && <span className={`mt-1 rounded-full border-2 border-ink px-2 text-xs font-extrabold ${TIER_STYLE[p.tier] ?? "bg-white"}`}>{p.tier}</span>}
                   <div className={`cb-up ${slot.delay} mt-2.5 flex w-full items-center justify-center rounded-t-[20px] border-[3px] border-ink font-display font-bold ${slot.height} ${slot.block} ${slot.text}`}>
                     {slot.place}
                   </div>
@@ -97,7 +99,8 @@ export default function LeaderboardPage() {
                   return (
                     <tr key={r.username}>
                       <td className={`${cell} font-display text-xl font-semibold`}>{r.rank}</td>
-                      <th scope="row" className={`${cell} text-left font-extrabold`}><Link href={`/u/${encodeURIComponent(r.username)}`} className="hover:underline">{r.username}</Link>{me ? " (you)" : ""}</th>
+                      <th scope="row" className={`${cell} text-left font-extrabold`}><Link href={`/u/${encodeURIComponent(r.username)}`} className="hover:underline">{r.username}</Link>{me ? " (you)" : ""}
+                        {r.tier && <span className={`ml-2 rounded-full border-2 border-ink px-2 text-xs ${TIER_STYLE[r.tier] ?? "bg-white"}`}>{r.tier}</span>}</th>
                       <td className={`${cell} text-right font-code font-semibold`}>{r.rating}</td>
                       <td className={`${cell} text-right font-bold`}>{r.wins}</td>
                       <td className={`${cell} text-right font-bold`}>{r.gamesPlayed}</td>

@@ -9,7 +9,7 @@ import { SoundToggle } from "@/components/ui/SoundToggle";
 import { sfx } from "@/lib/sound";
 import { LANGUAGES, LANGUAGE_LABELS, setPreferredLanguage, DIFFICULTY_LABEL } from "@/lib/prefs";
 import type {
-  BattleStart, JudgeResult, LanguageId, Progress, ResumeState,
+  BattleStart, HintReveal, JudgeResult, LanguageId, Progress, Reaction, ResumeState,
   RoundEnd, RoundFailed, RoundInfo, RoundSolved, RunOutput,
 } from "@/lib/types";
 
@@ -46,6 +46,10 @@ const formatTime = (ms: number) => {
   const total = Math.ceil(ms / 1000);
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 };
+
+const HINT_PENALTY = 15;
+const MAX_HINTS = 2;
+const REACTIONS = ["👏", "🔥", "😮", "😅", "🤔", "GG"];
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : "0");
 
@@ -106,7 +110,7 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
 
   // Answer state saved on the server for this round (only after a refresh)
   const resumedFor = (index: number) =>
-    resume && resume.index === index ? resume : { solvedPoints: null, failedPenalty: null, attempted: false };
+    resume && resume.index === index ? resume : { solvedPoints: null, failedPenalty: null, attempted: false, hints: [] as string[] };
 
   const [language, setLanguage] = useState<LanguageId>(initialLanguage);
   const [code, setCode] = useState<Record<LanguageId, string>>(() => loadDraft(draftKey) ?? round.problem.starterCode);
@@ -125,6 +129,9 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
   const [failedPenalty, setFailedPenalty] = useState<number | null>(() => resumedFor(round.index).failedPenalty);
   const [attempted, setAttempted] = useState(() => resumedFor(round.index).attempted);
   const [rivalAwayUntil, setRivalAwayUntil] = useState<number | null>(null);
+  const [hints, setHints] = useState<string[]>(() => resumedFor(round.index).hints ?? []);
+  const [hintBusy, setHintBusy] = useState(false);
+  const [bubbles, setBubbles] = useState<{ id: number; emoji: string; mine: boolean }[]>([]);
   const roundRef = useRef(round.index);
 
   // A new round started: reset this round's state during render, which is the
@@ -145,6 +152,8 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
     setSolvedPoints(resumed.solvedPoints);
     setFailedPenalty(resumed.failedPenalty);
     setAttempted(resumed.attempted);
+    setHints(resumed.hints ?? []);
+    setHintBusy(false);
     setTab("input");
   }
 
@@ -209,9 +218,11 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
         setSolvedPoints(r.points);
         sfx("pass");
         addFeed(`You solved it! +${r.points} points`, "me");
+        if (r.comboBonus) addFeed(`🔥 Combo x${r.combo}! +${r.comboBonus} bonus points`, "me");
       } else {
         sfx("rival");
         addFeed(`${rivalName} solved it! +${r.points} points`, "rival");
+        if (r.comboBonus) addFeed(`🔥 ${rivalName} is on a x${r.combo} combo!`, "rival");
       }
     };
     const onRoundFailed = (r: RoundFailed) => {
@@ -234,11 +245,26 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
       setRivalAwayUntil(null);
       addFeed(`${rivalName} is back!`, "rival");
     };
+    const onHint = (h: HintReveal) => {
+      setHintBusy(false);
+      if (h.index !== roundRef.current) return;
+      setHints((prev) => [...prev.slice(0, h.number - 1), h.text]);
+      addFeed(`💡 Hint ${h.number} used (−${h.penalty} points if you solve it)`, "me");
+    };
+    const onRivalHint = (e: { playerId: string; number: number }) => {
+      if (e.playerId !== myId) addFeed(`💡 ${rivalName} used a hint`, "rival");
+    };
+    const onReaction = (r: Reaction) => {
+      const id = Date.now() + Math.random();
+      setBubbles((b) => [...b, { id, emoji: r.emoji, mine: r.playerId === myId }].slice(-4));
+      setTimeout(() => setBubbles((b) => b.filter((x) => x.id !== id)), 2500);
+    };
     const onRivalSubmitted = () => addFeed(`${rivalName} submitted code!`, "rival");
     const onRivalRan = () => addFeed(`${rivalName} is testing their code…`, "rival");
     const onError = (e: { message: string }) => {
       setSubmitting(false);
       setRunning(false);
+      setHintBusy(false);
       if (e.message.startsWith("Submission failed")) setAttempted(false);
       addFeed(e.message, "info");
     };
@@ -254,7 +280,13 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
     socket.on("battle:opponent_submitted", onRivalSubmitted);
     socket.on("battle:opponent_ran", onRivalRan);
     socket.on("battle:error", onError);
+    socket.on("battle:hint", onHint);
+    socket.on("battle:opponent_hint", onRivalHint);
+    socket.on("battle:reaction", onReaction);
     return () => {
+      socket.off("battle:hint", onHint);
+      socket.off("battle:opponent_hint", onRivalHint);
+      socket.off("battle:reaction", onReaction);
       socket.off("battle:submission_queued", onQueued);
       socket.off("battle:result", onResult);
       socket.off("battle:run_result", onRunResult);
@@ -288,6 +320,13 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
     socket.emit("battle:run", { roomId: battle.roomId, language, code: code[language], input: customInput });
   };
 
+  const askHint = () => {
+    setHintBusy(true);
+    socket.emit("battle:hint", { roomId: battle.roomId });
+  };
+
+  const react = (emoji: string) => socket.emit("battle:react", { roomId: battle.roomId, emoji });
+
   const forfeit = () => {
     if (window.confirm("Give up this battle? Your rival wins.")) {
       socket.emit("battle:forfeit", { roomId: battle.roomId });
@@ -295,8 +334,11 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
   };
 
   const timeLeft = Math.max(0, round.endsAt - now);
-  // Same formula as the server: 100 → 10 over the round, −5 per wrong submit in Quick duel
-  const worth = Math.max(10, Math.round(10 + 90 * Math.min(1, timeLeft / (round.durationMs ?? battle.roundMs))) - 5 * wrongCount);
+  // Same formula as the server: 100 → 10 over the round, −5 per wrong submit in Quick duel, −15 per hint
+  const worth = Math.max(
+    10,
+    Math.round(10 + 90 * Math.min(1, timeLeft / (round.durationMs ?? battle.roundMs))) - 5 * wrongCount - HINT_PENALTY * hints.length
+  );
   const lowTime = timeLeft < (isMarathon ? 20_000 : 60_000);
   const runStatus = runOutput
     ? runOutput.compileError ? "Compile error"
@@ -390,10 +432,35 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
                 </div>
               </div>
             ))}
+
+            <div className="mt-5 rounded-2xl border-2 border-ink bg-sun-tint p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="font-extrabold">💡 Hints {hints.length}/{MAX_HINTS}</span>
+                <Button variant="white" size="sm" onClick={askHint} disabled={locked || hintBusy || hints.length >= MAX_HINTS}>
+                  {hints.length >= MAX_HINTS ? "No hints left" : hintBusy ? "Opening…" : `Get a hint (−${HINT_PENALTY} pts)`}
+                </Button>
+              </div>
+              {hints.map((h, i) => (
+                <p key={i} className="cb-rise mt-2.5 rounded-xl border-2 border-ink bg-white px-3 py-2 font-bold">
+                  {i + 1}. {h}
+                </p>
+              ))}
+            </div>
           </section>
 
           <section aria-labelledby="feed" className="flex-1 rounded-3xl border-[3px] border-ink bg-white p-6 shadow-chunky">
-            <h2 id="feed" className="font-display text-[22px] font-semibold">Live feed</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="feed" className="font-display text-[22px] font-semibold">Live feed</h2>
+              <div role="group" aria-label="Send a reaction" className="flex gap-1">
+                {REACTIONS.map((e) => (
+                  <button key={e} type="button" onClick={() => react(e)} disabled={!connected}
+                    aria-label={`React ${e}`}
+                    className="cb-press rounded-lg border-2 border-ink bg-white px-1.5 py-0.5 text-sm font-extrabold hover:bg-sun-tint">
+                    {e}
+                  </button>
+                ))}
+              </div>
+            </div>
             <ul className="mt-3.5 flex flex-col gap-2.5 text-[15px] font-bold" aria-live="polite">
               {feed.length === 0 && <li className="text-muted">Quiet… too quiet.</li>}
               {feed.map((f, i) => (
@@ -501,6 +568,16 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
             )}
           </div>
         </section>
+      </div>
+
+      {/* Emoji reactions float in for a moment */}
+      <div aria-live="polite" className="pointer-events-none fixed left-1/2 top-28 z-40 flex -translate-x-1/2 gap-2">
+        {bubbles.map((b) => (
+          <span key={b.id}
+            className={`cb-rise rounded-full border-[3px] border-ink px-4 py-2 font-display text-2xl font-bold shadow-chunky-sm ${b.mine ? "bg-green" : "bg-rival"}`}>
+            {b.mine ? "You" : rivalName}: {b.emoji}
+          </span>
+        ))}
       </div>
 
       {/* Round result popup (the last round goes straight to the result screen) */}

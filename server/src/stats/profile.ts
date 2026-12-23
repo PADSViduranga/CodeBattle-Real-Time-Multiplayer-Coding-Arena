@@ -4,6 +4,7 @@ import { db } from "../db";
 import { matches, problems, users } from "../db/schema";
 import { requireAuth } from "../auth/routes";
 import type { AuthUser } from "../auth/jwt";
+import { achievementsOf, levelInfo, tierOf } from "../progress/progress";
 
 // Same order as the leaderboard: rating, then who joined first
 async function rankOf(rating: number, createdAt: Date) {
@@ -19,7 +20,8 @@ async function rankOf(rating: number, createdAt: Date) {
 async function buildProfile(userId: string) {
   const [user] = await db
     .select({ id: users.id, username: users.username, rating: users.rating, createdAt: users.createdAt,
-      role: users.role, emailVerified: users.emailVerified, deletedAt: users.deletedAt })
+      role: users.role, emailVerified: users.emailVerified, deletedAt: users.deletedAt,
+      xp: users.xp, winStreak: users.winStreak, bestStreak: users.bestStreak })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
@@ -108,12 +110,15 @@ async function buildProfile(userId: string) {
     stats: {
       games, wins, losses, draws,
       winRate: games ? Math.round((wins * 100) / games) : 0,
-      quickGames, marathonGames, bestStreak,
+      quickGames, marathonGames,
+      bestStreak: Math.max(bestStreak, user.bestStreak),
       currentStreak: streak,
       favouriteLanguage,
     },
     ratingHistory,
     recent: items.slice(-10).reverse(),
+    progress: { ...levelInfo(user.xp), tier: tierOf(user.rating), winStreak: user.winStreak, bestStreak: user.bestStreak },
+    achievements: await achievementsOf(user.id),
   };
 }
 

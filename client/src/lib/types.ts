@@ -2,6 +2,43 @@ export type LanguageId = "python" | "javascript" | "java" | "cpp";
 export type BattleMode = "quick" | "marathon";
 export type Level = "beginner" | "intermediate" | "advanced";
 
+export interface HintReveal {
+  index: number;
+  number: number;
+  text: string;
+  penalty: number;
+  left: number;
+}
+
+export interface LevelInfo {
+  xp: number;
+  level: number;
+  name: string;
+  levelXp: number;
+  nextLevelXp: number | null;
+}
+
+export interface Achievement {
+  code: string;
+  emoji: string;
+  title: string;
+  description: string;
+  earnedAt?: string | null;
+}
+
+export interface MatchProgress extends LevelInfo {
+  xpGained: number;
+  leveledUp: boolean;
+  winStreak: number;
+  tier: string;
+  newAchievements: Achievement[];
+}
+
+export interface Reaction {
+  playerId: string;
+  emoji: string;
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -52,6 +89,9 @@ export interface RoundSolved {
   playerId: string;
   points: number;
   scores: Record<string, number>;
+  hintsUsed?: number;
+  combo?: number;
+  comboBonus?: number;
 }
 
 export interface RoundFailed {
@@ -121,6 +161,7 @@ export interface BattleEnd {
   reason: EndReason;
   ratingChanges?: Record<string, number>;
   scores?: Record<string, number>;
+  progress?: Record<string, MatchProgress>;
 }
 
 export interface User {
@@ -132,6 +173,10 @@ export interface User {
   pendingEmail?: string | null;
   usernameChangedAt?: string | null;
   createdAt?: string;
+  xp?: number;
+  winStreak?: number;
+  level?: LevelInfo;
+  tier?: string;
 }
 
 export interface LeaderboardEntry {
@@ -140,6 +185,8 @@ export interface LeaderboardEntry {
   rating: number;
   gamesPlayed: number;
   wins: number;
+  tier?: string;
+  level?: number;
 }
 
 export interface MatchHistoryItem {
@@ -190,6 +237,8 @@ export interface Profile {
   };
   ratingHistory: { at: string; rating: number }[];
   recent: ProfileMatch[];
+  progress?: LevelInfo & { tier: string; winStreak: number; bestStreak: number };
+  achievements?: Achievement[];
 }
 
 // This round's answer state, restored after a refresh
@@ -198,6 +247,7 @@ export interface ResumeState {
   solvedPoints: number | null;
   failedPenalty: number | null;
   attempted: boolean;
+  hints?: string[];
 }
 
 export interface BattleResume {

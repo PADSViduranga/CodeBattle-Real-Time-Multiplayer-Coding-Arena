@@ -4,6 +4,7 @@ import { db } from "../db";
 import { matches, problems, users } from "../db/schema";
 import { requireAuth } from "../auth/routes";
 import type { AuthUser } from "../auth/jwt";
+import { levelInfo, tierOf } from "../progress/progress";
 
 export const statsRouter = Router();
 
@@ -19,13 +20,15 @@ statsRouter.get("/leaderboard", async (_req, res) => {
   )`.mapWith(Number);
 
   const rows = await db
-    .select({ username: users.username, rating: users.rating, gamesPlayed, wins })
+    .select({ username: users.username, rating: users.rating, xp: users.xp, gamesPlayed, wins })
     .from(users)
     .where(and(eq(users.emailVerified, true), isNull(users.deletedAt), sql`${gamesPlayed} > 0`))
     .orderBy(desc(users.rating), asc(users.createdAt))
     .limit(20);
 
-  res.json({ leaderboard: rows.map((row, i) => ({ rank: i + 1, ...row })) });
+  res.json({
+    leaderboard: rows.map((row, i) => ({ rank: i + 1, ...row, tier: tierOf(row.rating), level: levelInfo(row.xp).level })),
+  });
 });
 
 // The logged-in user's last 20 matches

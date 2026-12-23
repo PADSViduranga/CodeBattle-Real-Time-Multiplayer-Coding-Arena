@@ -94,3 +94,12 @@ export function setPreferredLevel(level: Level) {
     // ignore
   }
 }
+
+// Ranked tier badge colours
+export const TIER_STYLE: Record<string, string> = {
+  Bronze: "bg-[#F1D3B3]",
+  Silver: "bg-[#E3E8DF]",
+  Gold: "bg-sun",
+  Platinum: "bg-green-tint",
+  Diamond: "bg-[#CDEFFF]",
+};

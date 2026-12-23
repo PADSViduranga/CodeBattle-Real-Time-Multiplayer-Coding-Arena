@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { RatingChart } from "@/components/RatingChart";
-import { LANGUAGE_LABELS } from "@/lib/prefs";
+import { XpBar } from "@/components/XpBar";
+import { LANGUAGE_LABELS, TIER_STYLE } from "@/lib/prefs";
 import type { Profile } from "@/lib/types";
 
 const RESULT_STYLE = {
@@ -15,6 +16,12 @@ export function ProfileView({ profile, isMe }: { profile: Profile; isMe: boolean
   const pct = (n: number) => (s.games ? `${(n / s.games) * 100}%` : "0%");
   const tiles = [
     { label: "Rating", value: profile.rating, bg: "bg-sun" },
+    ...(profile.progress
+      ? [
+          { label: "Tier", value: profile.progress.tier, bg: TIER_STYLE[profile.progress.tier] ?? "bg-white" },
+          { label: "Level", value: `${profile.progress.level} · ${profile.progress.name}`, bg: "bg-white" },
+        ]
+      : []),
     { label: "Rank", value: profile.rank ? `#${profile.rank}` : "—", bg: "bg-white" },
     { label: "Win rate", value: s.games ? `${s.winRate}%` : "—", bg: "bg-green-tint" },
     { label: "Games", value: s.games, bg: "bg-white" },
@@ -43,6 +50,12 @@ export function ProfileView({ profile, isMe }: { profile: Profile; isMe: boolean
         )}
       </section>
 
+      {profile.progress && (
+        <section className="rounded-3xl border-[3px] border-ink bg-white p-6 shadow-chunky">
+          <XpBar info={profile.progress} />
+        </section>
+      )}
+
       <section aria-label="Stats" className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         {tiles.map((t, i) => (
           <div key={t.label} className={`cb-rise cb-d${i + 1} rounded-2xl border-[3px] border-ink p-4 shadow-chunky-sm ${t.bg}`}>
@@ -66,6 +79,25 @@ export function ProfileView({ profile, isMe }: { profile: Profile; isMe: boolean
           </div>
         )}
       </section>
+
+      {profile.achievements && (
+        <section className="rounded-3xl border-[3px] border-ink bg-white p-6 shadow-chunky">
+          <h2 className="font-display text-2xl font-semibold">
+            Achievements {profile.achievements.filter((a) => a.earnedAt).length}/{profile.achievements.length}
+          </h2>
+          <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {profile.achievements.map((a) => (
+              <li key={a.code} className={`flex items-center gap-3 rounded-2xl border-[3px] px-4 py-3 ${a.earnedAt ? "border-ink bg-sun-tint" : "border-[#C9D3C5] bg-ground text-muted"}`}>
+                <span className={`text-3xl ${a.earnedAt ? "" : "opacity-40 grayscale"}`} aria-hidden="true">{a.emoji}</span>
+                <div>
+                  <div className="font-extrabold">{a.title}{a.earnedAt ? "" : " · locked"}</div>
+                  <div className="text-sm font-bold text-muted">{a.description}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="rounded-3xl border-[3px] border-ink bg-white p-6 shadow-chunky">
         <h2 className="font-display text-2xl font-semibold">Rating over time</h2>

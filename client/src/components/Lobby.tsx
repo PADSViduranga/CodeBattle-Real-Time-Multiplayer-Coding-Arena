@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { FriendCard } from "@/components/FriendCard";
 import { fetchLeaderboard, fetchMyMatches } from "@/lib/stats";
-import { LANGUAGES, LANGUAGE_LABELS, LEVELS_LIST, LEVEL_INFO, MODES_LIST, MODE_INFO } from "@/lib/prefs";
+import { LANGUAGES, LANGUAGE_LABELS, LEVELS_LIST, LEVEL_INFO, MODES_LIST, MODE_INFO, TIER_STYLE } from "@/lib/prefs";
 import type { BattleMode, LanguageId, LeaderboardEntry, Level, MatchHistoryItem, User } from "@/lib/types";
 
 interface LobbyProps {
@@ -182,6 +182,13 @@ export function Lobby(props: LobbyProps) {
                 <div>
                   <div className="font-display text-[28px] font-semibold">{user.username}</div>
                   <div className="font-extrabold">Rating {user.rating}{myRank ? ` · Rank #${myRank}` : ""}</div>
+                  {user.level && (
+                    <div className="mt-1 flex flex-wrap gap-1.5 text-sm font-extrabold">
+                      <span className="rounded-full border-2 border-ink bg-white px-2">Lv {user.level.level} {user.level.name}</span>
+                      {user.tier && <span className={`rounded-full border-2 border-ink px-2 ${TIER_STYLE[user.tier] ?? "bg-white"}`}>{user.tier}</span>}
+                      {(user.winStreak ?? 0) >= 2 && <span className="rounded-full border-2 border-ink bg-sun px-2">🔥 {user.winStreak}</span>}
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="mt-5 flex gap-2.5">
