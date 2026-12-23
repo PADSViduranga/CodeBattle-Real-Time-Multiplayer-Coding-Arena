@@ -6,7 +6,7 @@ import { SoundToggle } from "@/components/ui/SoundToggle";
 import type { User } from "@/lib/types";
 
 interface AppNavProps {
-  active: "play" | "leaderboard" | "history" | "profile" | "settings" | "admin" | "none";
+  active: "play" | "practice" | "daily" | "leaderboard" | "history" | "profile" | "settings" | "admin" | "none";
   user: User | null;
   onLogout?: () => void;
 }
@@ -14,6 +14,8 @@ interface AppNavProps {
 export function AppNav({ active, user, onLogout }: AppNavProps) {
   const links = [
     { key: "play", href: "/play", label: "Play" },
+    { key: "practice", href: "/practice", label: "Practice" },
+    { key: "daily", href: "/daily", label: "Daily" },
     { key: "leaderboard", href: "/leaderboard", label: "Leaderboard" },
     ...(user ? [{ key: "history", href: "/history", label: "History" }, { key: "profile", href: "/profile", label: "Profile" }] : []),
     ...(user?.role === "admin" ? [{ key: "admin", href: "/admin", label: "Admin" }] : []),

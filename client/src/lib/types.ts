@@ -256,3 +256,40 @@ export interface BattleResume {
   me: Omit<ResumeState, "index">;
   roundOver: boolean;
 }
+
+export type SoloKind = "practice" | "daily";
+
+export interface SoloProblem {
+  kind: SoloKind;
+  level: Level;
+  day?: string;
+  problem: PublicProblem;
+  startedAt: number;
+  hints: string[];
+  hintsAvailable: number;
+  solved: { timeMs: number; rank?: number; hintsUsed?: number } | null;
+  dailyStreak?: number;
+}
+
+export interface SoloResult {
+  kind: SoloKind;
+  result: JudgeResult;
+  solved: boolean;
+  timeMs?: number;
+  daily?: {
+    rank: number;
+    firstSolve: boolean;
+    xpGained?: number;
+    dailyStreak?: number;
+    level?: LevelInfo;
+    leveledUp?: boolean;
+    newAchievements?: Achievement[];
+  };
+}
+
+export interface DailyBoard {
+  day: string;
+  problemTitle: string | null;
+  solvers: number;
+  leaderboard: { rank: number; username: string; timeMs: number; language: LanguageId; hintsUsed: number }[];
+}
