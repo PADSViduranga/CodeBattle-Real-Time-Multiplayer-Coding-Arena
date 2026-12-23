@@ -7,7 +7,7 @@ import { LogoMark } from "@/components/ui/Logo";
 import { Button } from "@/components/ui/Button";
 import { SoundToggle } from "@/components/ui/SoundToggle";
 import { sfx } from "@/lib/sound";
-import { LANGUAGES, LANGUAGE_LABELS, setPreferredLanguage } from "@/lib/prefs";
+import { LANGUAGES, LANGUAGE_LABELS, setPreferredLanguage, DIFFICULTY_LABEL } from "@/lib/prefs";
 import type {
   BattleStart, JudgeResult, LanguageId, Progress, ResumeState,
   RoundEnd, RoundFailed, RoundInfo, RoundSolved, RunOutput,
@@ -375,7 +375,7 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
             )}
             <div className="flex items-start justify-between gap-3">
               <h1 className="font-display text-3xl font-bold leading-tight">{round.problem.title}</h1>
-              <span className="rounded-full border-2 border-ink bg-green px-2.5 py-0.5 text-[13px] font-extrabold capitalize">{round.problem.difficulty}</span>
+              <span className="rounded-full border-2 border-ink bg-green px-2.5 py-0.5 text-[13px] font-extrabold">{DIFFICULTY_LABEL[round.problem.difficulty]}</span>
             </div>
             <p className="mt-3 text-[17px] leading-relaxed text-muted">{round.problem.description}</p>
             {round.problem.examples.map((ex, i) => (

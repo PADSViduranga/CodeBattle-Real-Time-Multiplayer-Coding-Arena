@@ -11,6 +11,7 @@ import { isLanguageId } from "../sandbox/languages";
 import type { JudgeResult } from "../sandbox/judge";
 import { ratingChange } from "../rating/elo";
 import { toPublicProblem } from "./problems";
+import { LEVELS, levelOf, roundMsFor, type Level } from "./levels";
 
 export type BattleMode = "quick" | "marathon";
 
@@ -117,7 +118,7 @@ async function beginRound(io: Server, roomId: string, index: number) {
   const mode: BattleMode = isBattleMode(room.mode) ? room.mode : "quick";
   // Base time plus whatever was left over from earlier questions
   const bonusMs = Number(room.bankMs || 0);
-  const durationMs = MODES[mode].roundMs + bonusMs;
+  const durationMs = roundMsFor(mode, levelOf(room.level)) + bonusMs;
   const endsAt = Date.now() + durationMs;
 
   await redis.hset(roomKey(roomId), {
@@ -132,11 +133,17 @@ async function beginRound(io: Server, roomId: string, index: number) {
   return { index, problem: toPublicProblem(problem), endsAt, durationMs, bonusMs };
 }
 
-export async function startBattle(io: Server, roomId: string, players: BattlePlayer[], mode: BattleMode) {
+export async function startBattle(
+  io: Server,
+  roomId: string,
+  players: BattlePlayer[],
+  mode: BattleMode,
+  level: Level = "beginner"
+) {
   const cfg = MODES[mode];
-  const problems = await getRandomProblems(cfg.rounds);
+  const problems = await getRandomProblems(cfg.rounds, LEVELS[level].difficulty);
   if (problems.length < cfg.rounds) {
-    io.to(roomId).emit("battle:error", { message: "Not enough problems for this mode. Run npm run db:seed." });
+    io.to(roomId).emit("battle:error", { message: "Not enough problems for this level. Run npm run db:seed." });
     io.in(roomId).socketsLeave(roomId);
     return;
   }
@@ -144,6 +151,7 @@ export async function startBattle(io: Server, roomId: string, players: BattlePla
   await redis.hset(roomKey(roomId), {
     status: "in_progress",
     mode,
+    level,
     totalRounds: String(cfg.rounds),
     problemIds: problems.map((p) => p.id).join(","),
     score1: "0",
@@ -159,8 +167,17 @@ export async function startBattle(io: Server, roomId: string, players: BattlePla
   if (!round) return;
 
   const isPrivate = (await redis.hget(roomKey(roomId), "private")) === "1";
-  io.to(roomId).emit("battle:start", { roomId, players, mode, private: isPrivate, totalRounds: cfg.rounds, roundMs: cfg.roundMs, round });
-  console.log(`🏁 ${mode} battle started in room ${roomId.slice(0, 8)} (${cfg.rounds} round${cfg.rounds > 1 ? "s" : ""})`);
+  io.to(roomId).emit("battle:start", {
+    roomId,
+    players,
+    mode,
+    level,
+    private: isPrivate,
+    totalRounds: cfg.rounds,
+    roundMs: roundMsFor(mode, level),
+    round,
+  });
+  console.log(`🏁 ${level} ${mode} battle started in room ${roomId.slice(0, 8)} (${cfg.rounds} round${cfg.rounds > 1 ? "s" : ""})`);
 }
 
 async function awardSolve(io: Server, roomId: string, index: number, playerId: string, submittedAt: number) {
@@ -170,7 +187,7 @@ async function awardSolve(io: Server, roomId: string, index: number, playerId: s
   const mode: BattleMode = isBattleMode(room.mode) ? room.mode : "quick";
   const remaining = Number(room.roundEndsAt) - submittedAt;
   const wrong = Number(room[`r${index}:wrong:${playerId}`] || 0);
-  const points = pointsFor(remaining, Number(room.roundDurationMs) || MODES[mode].roundMs, wrong);
+  const points = pointsFor(remaining, Number(room.roundDurationMs) || roundMsFor(mode, levelOf(room.level)), wrong);
   const field = playerId === room.player1 ? "score1" : "score2";
 
   const awarded = Number(
@@ -298,6 +315,7 @@ async function recordMatch(
           winnerName: p1Won ? room.player1Name : p2Won ? room.player2Name : null,
           endReason: reason,
           mode: room.mode || "quick",
+          level: levelOf(room.level),
           player1Score: Number(room.score1 || 0),
           player2Score: Number(room.score2 || 0),
           player1Language: room[`lang:${room.player1}`] || null,
@@ -555,7 +573,9 @@ export async function resumeBattle(socket: Socket) {
   if (!problem) return;
   const index = Number(room.round);
   const mode: BattleMode = isBattleMode(room.mode) ? room.mode : "quick";
-  const durationMs = Number(room.roundDurationMs) || MODES[mode].roundMs;
+  const level = levelOf(room.level);
+  const baseMs = roundMsFor(mode, level);
+  const durationMs = Number(room.roundDurationMs) || baseMs;
   const solved = room[`r${index}:solved:${me}`];
   const failed = room[`r${index}:failed:${me}`];
 
@@ -563,19 +583,20 @@ export async function resumeBattle(socket: Socket) {
     battle: {
       roomId,
       mode,
+      level,
       private: room.private === "1",
       players: [
         { id: room.player1, name: room.player1Name },
         { id: room.player2, name: room.player2Name },
       ],
       totalRounds: Number(room.totalRounds || 1),
-      roundMs: MODES[mode].roundMs,
+      roundMs: baseMs,
       round: {
         index,
         problem: toPublicProblem(problem),
         endsAt: Number(room.roundEndsAt),
         durationMs,
-        bonusMs: Math.max(0, durationMs - MODES[mode].roundMs),
+        bonusMs: Math.max(0, durationMs - baseMs),
       },
     },
     scores: scoresOf(room),

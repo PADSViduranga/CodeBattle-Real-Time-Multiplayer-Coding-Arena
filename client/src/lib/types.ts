@@ -1,5 +1,6 @@
 export type LanguageId = "python" | "javascript" | "java" | "cpp";
 export type BattleMode = "quick" | "marathon";
+export type Level = "beginner" | "intermediate" | "advanced";
 
 export interface Player {
   id: string;
@@ -32,6 +33,7 @@ export interface BattleStart {
   roomId: string;
   players: Player[];
   mode: BattleMode;
+  level?: Level;
   private?: boolean;
   totalRounds: number;
   roundMs: number;
@@ -149,6 +151,7 @@ export interface MatchHistoryItem {
   endReason: EndReason;
   endedAt: string;
   mode?: BattleMode;
+  level?: Level;
   myScore?: number | null;
   rivalScore?: number | null;
 }

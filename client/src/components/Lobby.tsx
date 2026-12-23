@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { FriendCard } from "@/components/FriendCard";
 import { fetchLeaderboard, fetchMyMatches } from "@/lib/stats";
-import { LANGUAGES, LANGUAGE_LABELS, MODES_LIST, MODE_INFO } from "@/lib/prefs";
-import type { BattleMode, LanguageId, LeaderboardEntry, MatchHistoryItem, User } from "@/lib/types";
+import { LANGUAGES, LANGUAGE_LABELS, LEVELS_LIST, LEVEL_INFO, MODES_LIST, MODE_INFO } from "@/lib/prefs";
+import type { BattleMode, LanguageId, LeaderboardEntry, Level, MatchHistoryItem, User } from "@/lib/types";
 
 interface LobbyProps {
   connected: boolean;
@@ -18,6 +18,8 @@ interface LobbyProps {
   language: LanguageId;
   mode: BattleMode;
   onMode: (mode: BattleMode) => void;
+  level: Level;
+  onLevel: (level: Level) => void;
   guestName: string;
   onGuestName: (name: string) => void;
   onLanguage: (language: LanguageId) => void;
@@ -43,7 +45,7 @@ const SwordsIcon = () => (
 );
 
 export function Lobby(props: LobbyProps) {
-  const { connected, user, language, mode, onMode, guestName, onGuestName, onLanguage, onFindMatch, onCreateRoom, onJoinRoom, roomError, onLoggedIn, onLogout } = props;
+  const { connected, user, language, mode, onMode, level, onLevel, guestName, onGuestName, onLanguage, onFindMatch, onCreateRoom, onJoinRoom, roomError, onLoggedIn, onLogout } = props;
   const [recent, setRecent] = useState<MatchHistoryItem[]>([]);
   const [top, setTop] = useState<LeaderboardEntry[]>([]);
 
@@ -80,6 +82,19 @@ export function Lobby(props: LobbyProps) {
               )}
 
               <fieldset className="mt-5">
+                <legend className="mb-2.5 text-[15px] font-extrabold">Level</legend>
+                <div className="flex flex-wrap gap-2.5">
+                  {LEVELS_LIST.map((l) => (
+                    <button key={l} type="button" aria-pressed={level === l} onClick={() => onLevel(l)}
+                      className={`cb-press rounded-2xl border-[3px] border-ink px-4 py-2.5 text-left ${level === l ? "bg-green shadow-chunky-sm" : "bg-white"}`}>
+                      <div className="font-display text-lg font-semibold">{LEVEL_INFO[l].label}</div>
+                      <div className="text-sm font-bold text-muted">{LEVEL_INFO[l].detail}</div>
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+
+              <fieldset className="mt-5">
                 <legend className="mb-2.5 text-[15px] font-extrabold">Battle mode</legend>
                 <div className="flex flex-wrap gap-2.5">
                   {MODES_LIST.map((m) => (
@@ -112,7 +127,7 @@ export function Lobby(props: LobbyProps) {
             </div>
           </Card>
 
-          <FriendCard connected={connected} mode={mode} onCreate={onCreateRoom} onJoin={onJoinRoom} error={roomError} />
+          <FriendCard connected={connected} mode={mode} level={level} onCreate={onCreateRoom} onJoin={onJoinRoom} error={roomError} />
 
           {/* Recent matches or login */}
           {user ? (

@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { db } from "./index";
 import { problems } from "./schema";
@@ -17,6 +17,7 @@ export async function getProblemById(id: string): Promise<ProblemRow | undefined
   return problem;
 }
 
-export async function getRandomProblems(count: number): Promise<ProblemRow[]> {
-  return db.select().from(problems).where(visible).orderBy(sql`random()`).limit(count);
+export async function getRandomProblems(count: number, difficulty?: ProblemRow["difficulty"]): Promise<ProblemRow[]> {
+  const where = difficulty ? and(visible, eq(problems.difficulty, difficulty)) : visible;
+  return db.select().from(problems).where(where).orderBy(sql`random()`).limit(count);
 }
