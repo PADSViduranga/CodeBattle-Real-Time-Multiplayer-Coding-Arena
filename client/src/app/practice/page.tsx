@@ -7,10 +7,12 @@ import { SoloScreen } from "@/components/SoloScreen";
 import { KIND_INFO, KINDS_LIST } from "@/components/QuestionAnswer";
 import { clearToken, fetchMe } from "@/lib/auth";
 import { getSocket, reconnectSocket } from "@/lib/socket";
+import { useMounted } from "@/lib/useMounted";
 import { LEVELS_LIST, LEVEL_INFO, getPreferredLanguage, getPreferredLevel, setPreferredLevel } from "@/lib/prefs";
 import type { Level, QuestionKind, User } from "@/lib/types";
 
 export default function PracticePage() {
+  const mounted = useMounted();
   const [socket] = useState<Socket | null>(() => (typeof window === "undefined" ? null : getSocket()));
   const [user, setUser] = useState<User | null>(null);
   const [level, setLevel] = useState<Level>(getPreferredLevel);
@@ -31,6 +33,8 @@ export default function PracticePage() {
     setUser(null);
     reconnectSocket();
   };
+
+  if (!mounted) return <div className="min-h-screen bg-ground" />;
 
   return (
     <div className="min-h-screen bg-ground">
