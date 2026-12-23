@@ -1,5 +1,7 @@
 import type { TestCase } from "../sandbox/judge";
 import type { LanguageId } from "../sandbox/languages";
+import { EASY_HINTS } from "./hints";
+import { LEVEL_PROBLEMS } from "./levelProblems";
 
 export interface Problem {
   id: string;
@@ -9,6 +11,7 @@ export interface Problem {
   examples: TestCase[];   // shown to players
   tests: TestCase[];      // used for judging (includes hidden cases)
   starterCode: Record<LanguageId, string>;
+  hints: string[];        // given one at a time, only to the player who asks
 }
 
 // Same input-reading skeleton for every problem
@@ -25,7 +28,7 @@ export const STARTER: Record<LanguageId, string> = {
 const timesTable = (n: number) =>
   Array.from({ length: 10 }, (_, i) => `${n} x ${i + 1} = ${n * (i + 1)}`).join("\n");
 
-export const PROBLEMS: Problem[] = [
+const EASY_PROBLEMS: Omit<Problem, "hints">[] = [
   {
     id: "sum-two",
     title: "Sum of Two Numbers",
@@ -273,6 +276,11 @@ export const PROBLEMS: Problem[] = [
     ],
     starterCode: STARTER,
   },
+];
+
+export const PROBLEMS: Problem[] = [
+  ...EASY_PROBLEMS.map((p) => ({ ...p, hints: EASY_HINTS[p.id] ?? [] })),
+  ...LEVEL_PROBLEMS.map((p) => ({ ...p, starterCode: STARTER })),
 ];
 
 // What players are allowed to see (no hidden tests)
