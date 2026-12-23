@@ -1,6 +1,7 @@
-import { boolean, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
 import type { TestCase } from "../sandbox/judge";
 import type { LanguageId } from "../sandbox/languages";
+import type { QuestionContent, QuestionKind } from "../battle/questionKinds";
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -29,18 +30,24 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const problems = pgTable("problems", {
-  id: varchar("id", { length: 64 }).primaryKey(),
-  title: varchar("title", { length: 120 }).notNull(),
-  difficulty: varchar("difficulty", { length: 10 }).$type<"easy" | "medium" | "hard">().notNull(),
-  description: text("description").notNull(),
-  examples: jsonb("examples").$type<TestCase[]>().notNull(),
-  tests: jsonb("tests").$type<TestCase[]>().notNull(),
-  starterCode: jsonb("starter_code").$type<Record<LanguageId, string>>().notNull(),
-  hints: jsonb("hints").$type<string[]>().notNull().default([]), // never sent with the problem, one at a time on request
-  hidden: boolean("hidden").notNull().default(false), // hidden = never picked for battles
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const problems = pgTable(
+  "problems",
+  {
+    id: varchar("id", { length: 64 }).primaryKey(),
+    kind: varchar("kind", { length: 10 }).$type<QuestionKind>().notNull().default("code"),
+    title: varchar("title", { length: 120 }).notNull(),
+    difficulty: varchar("difficulty", { length: 10 }).$type<"easy" | "medium" | "hard">().notNull(),
+    description: text("description").notNull(),
+    examples: jsonb("examples").$type<TestCase[]>().notNull(),
+    tests: jsonb("tests").$type<TestCase[]>().notNull(),
+    starterCode: jsonb("starter_code").$type<Record<LanguageId, string>>().notNull(),
+    hints: jsonb("hints").$type<string[]>().notNull().default([]), // never sent with the problem, one at a time on request
+    content: jsonb("content").$type<QuestionContent>().notNull().default({}), // extra data for the non-code kinds
+    hidden: boolean("hidden").notNull().default(false), // hidden = never picked for battles
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("problems_kind_difficulty_idx").on(t.kind, t.difficulty)]
+);
 
 export const matches = pgTable("matches", {
   id: uuid("id").primaryKey(), // same as the battle room id

@@ -1,5 +1,5 @@
 import { getToken, request } from "./auth";
-import type { EndReason, JudgeResult, LanguageId, TestCase } from "./types";
+import type { EndReason, JudgeResult, LanguageId, QuestionContent, QuestionKind, TestCase } from "./types";
 
 function authHeader(): Record<string, string> {
   const token = getToken();
@@ -53,6 +53,7 @@ export type UserAction = "ban" | "unban" | "verify-email" | "reset-rating" | "ma
 
 export interface AdminProblemSummary {
   id: string;
+  kind: QuestionKind;
   title: string;
   difficulty: "easy" | "medium" | "hard";
   hidden: boolean;
@@ -63,12 +64,15 @@ export interface AdminProblemSummary {
 
 export interface AdminProblem {
   id: string;
+  kind?: QuestionKind;
   title: string;
   difficulty: "easy" | "medium" | "hard";
   description: string;
   examples: TestCase[];
   tests: TestCase[];
   hidden: boolean;
+  // Question bank data, answers included (admins only)
+  content?: QuestionContent & { answer?: string | number; solution?: string };
 }
 
 export interface AdminMatch {

@@ -8,9 +8,10 @@ import { db } from "./db";
 import { dailyResults, problems, users } from "./db/schema";
 import { getProblemById, getRandomProblems } from "./db/problemsRepo";
 import { submissionQueue, submissionEvents } from "./queue/submissionQueue";
-import { isLanguageId } from "./sandbox/languages";
 import type { JudgeResult } from "./sandbox/judge";
 import { toPublicProblem } from "./battle/problems";
+import { isInstantKind, isQuestionKind, prepareRun, prepareSubmission } from "./battle/questionKinds";
+import { config } from "./config";
 import { LEVELS, levelOf } from "./battle/levels";
 import { grantAchievements, levelInfo, type Achievement } from "./progress/progress";
 import type { AuthUser } from "./auth/jwt";
@@ -32,7 +33,7 @@ const sessionKey = (kind: SoloKind, socket: Socket) => {
   return kind === "daily" && user ? `solo:daily:${today()}:${user.id}` : `solo:practice:${playerKey(socket)}`;
 };
 
-// The same Intermediate problem for everyone on a given UTC day
+// The same Intermediate coding problem for everyone on a given UTC day
 export async function dailyProblemId(day = today()): Promise<string | null> {
   const key = `daily:problem:${day}`;
   const saved = await redis.get(key);
@@ -40,7 +41,7 @@ export async function dailyProblemId(day = today()): Promise<string | null> {
   const rows = await db
     .select({ id: problems.id })
     .from(problems)
-    .where(and(eq(problems.hidden, false), eq(problems.difficulty, "medium")))
+    .where(and(eq(problems.hidden, false), eq(problems.difficulty, "medium"), eq(problems.kind, "code")))
     .orderBy(asc(problems.id));
   if (rows.length === 0) return null;
   let hash = 0;
@@ -94,7 +95,7 @@ export function registerSolo(io: Server, socket: Socket) {
   const fail = (message: string) => socket.emit("solo:error", { message });
   const kindOf = (v: unknown): SoloKind => (v === "daily" ? "daily" : "practice");
 
-  socket.on("solo:start", async (payload: { kind?: string; level?: string } = {}) => {
+  socket.on("solo:start", async (payload: { kind?: string; level?: string; questionKind?: string } = {}) => {
     try {
       const kind = kindOf(payload.kind);
       const { count } = await hit(`solo-start:${me}`, 60_000);
@@ -102,15 +103,18 @@ export function registerSolo(io: Server, socket: Socket) {
 
       if (kind === "practice") {
         const level = levelOf(payload.level);
-        const [problem] = await getRandomProblems(1, LEVELS[level].difficulty);
-        if (!problem) return fail("No problems at this level yet");
+        // Practice can ask for one kind of question; otherwise it's a random mix
+        const kinds = isQuestionKind(payload.questionKind) ? [payload.questionKind] : config.battleKinds;
+        const [problem] = await getRandomProblems(1, LEVELS[level].difficulty, kinds);
+        if (!problem) return fail("No questions like that at this level yet");
         const startedAt = Date.now();
         const key = sessionKey(kind, socket);
         await redis.del(key);
         await redis.hset(key, { problemId: problem.id, startedAt: String(startedAt), hints: "0" });
         await redis.expire(key, SESSION_TTL_SECONDS);
         socket.emit("solo:problem", {
-          kind, level, problem: toPublicProblem(problem), startedAt, hints: [],
+          kind, level, questionKind: isQuestionKind(payload.questionKind) ? payload.questionKind : "any",
+          problem: toPublicProblem(problem), startedAt, hints: [],
           hintsAvailable: Math.min(MAX_HINTS, problem.hints.length), solved: null,
         });
         return;
@@ -172,17 +176,23 @@ export function registerSolo(io: Server, socket: Socket) {
     socket.emit("solo:hint", { kind, number: n, text: problem.hints[n - 1] });
   });
 
-  socket.on("solo:run", async (payload: { kind?: string; language?: string; code?: string; input?: string } = {}) => {
+  socket.on("solo:run", async (payload: { kind?: string; language?: string; code?: string; answer?: string; input?: string } = {}) => {
     const kind = kindOf(payload.kind);
-    const { language, code } = payload;
     const input = typeof payload.input === "string" ? payload.input.slice(0, 10_000) : "";
-    if (!language || !isLanguageId(language) || typeof code !== "string") return fail("Invalid run request");
+    if (kind === "daily" && !user()) return fail("Log in to play the Daily Challenge");
+    const session = await redis.hgetall(sessionKey(kind, socket));
+    const problem = session.problemId ? await getProblemById(session.problemId) : undefined;
+    if (!problem) return fail("Open a problem first");
+    const program = prepareRun(problem, payload);
+    if (!program) return fail("There is nothing to run for this question");
     const { count } = await hit(`run:${me}`, 60_000);
     if (count > 30) return fail("Too many runs — wait a moment");
     const lockKey = `solo-running:${me}`;
     if (!(await redis.set(lockKey, "1", "EX", 20, "NX"))) return fail("Your previous run is still going");
     try {
-      const job = await submissionQueue.add("run", { mode: "run", language, code, input, tests: [], playerId: me });
+      const job = await submissionQueue.add("run", {
+        mode: "run", language: program.language, code: program.code, input, tests: [], playerId: me,
+      });
       socket.emit("solo:run_result", { kind, ...(await job.waitUntilFinished(submissionEvents, 60_000)) });
     } catch (err) {
       console.error("solo:run failed:", err);
@@ -192,10 +202,8 @@ export function registerSolo(io: Server, socket: Socket) {
     }
   });
 
-  socket.on("solo:submit", async (payload: { kind?: string; language?: string; code?: string } = {}) => {
+  socket.on("solo:submit", async (payload: { kind?: string; language?: string; code?: string; answer?: string | number } = {}) => {
     const kind = kindOf(payload.kind);
-    const { language, code } = payload;
-    if (!language || !isLanguageId(language) || typeof code !== "string") return fail("Invalid submission");
     const u = user();
     if (kind === "daily" && !u) return fail("Log in to play the Daily Challenge");
     const { count } = await hit(`solo-submit:${me}`, 60_000);
@@ -206,24 +214,40 @@ export function registerSolo(io: Server, socket: Socket) {
     if (!session.problemId) return fail("Open a problem first");
     const problem = await getProblemById(session.problemId);
     if (!problem) return fail("Problem not found");
+    const prepared = prepareSubmission(problem, payload);
+    if (prepared.type === "error") return fail(prepared.message);
+
+    // Output and choice questions get one answer, then the right answer is shown
+    const instant = isInstantKind(problem.kind);
+    if (instant && !(await redis.hsetnx(key, "answered", "1"))) {
+      return fail("You already answered this one — start the next question");
+    }
 
     const submittedAt = Date.now();
     const lockKey = `solo-submitting:${me}`;
     if (!(await redis.set(lockKey, "1", "EX", 30, "NX"))) return fail("Wait for your previous submission to finish");
     try {
       socket.emit("solo:submission_queued", { kind });
-      const job = await submissionQueue.add("submit", { language, code, tests: problem.tests, playerId: me });
-      const result = (await job.waitUntilFinished(submissionEvents, 60_000)) as JudgeResult;
+      let result: JudgeResult;
+      if (prepared.type === "instant") {
+        result = prepared.result;
+      } else {
+        const job = await submissionQueue.add("submit", {
+          language: prepared.language, code: prepared.code, tests: problem.tests, playerId: me,
+        });
+        result = (await job.waitUntilFinished(submissionEvents, 60_000)) as JudgeResult;
+      }
       const solved = result.passed === result.total;
       const timeMs = Math.max(0, submittedAt - Number(session.startedAt));
+      const correctAnswer = instant ? problem.content.answer : undefined;
       if (!solved) {
-        socket.emit("solo:result", { kind, result, solved: false });
+        socket.emit("solo:result", { kind, result, solved: false, correctAnswer });
         return;
       }
       await redis.hset(key, "solved", "1");
 
       if (kind === "practice" || !u) {
-        socket.emit("solo:result", { kind, result, solved: true, timeMs });
+        socket.emit("solo:result", { kind, result, solved: true, timeMs, correctAnswer });
         return;
       }
 
@@ -232,7 +256,7 @@ export function registerSolo(io: Server, socket: Socket) {
       const hintsUsed = Number(session.hints || 0);
       const inserted = await db
         .insert(dailyResults)
-        .values({ day, userId: u.id, problemId: problem.id, timeMs, language, hintsUsed })
+        .values({ day, userId: u.id, problemId: problem.id, timeMs, language: prepared.type === "sandbox" ? prepared.language : "none", hintsUsed })
         .onConflictDoNothing()
         .returning({ timeMs: dailyResults.timeMs });
 

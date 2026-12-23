@@ -7,10 +7,10 @@ import { db } from "../db";
 import { matches, users } from "../db/schema";
 import { getProblemById, getRandomProblems } from "../db/problemsRepo";
 import { submissionQueue, submissionEvents } from "../queue/submissionQueue";
-import { isLanguageId } from "../sandbox/languages";
 import type { JudgeResult } from "../sandbox/judge";
 import { ratingChange } from "../rating/elo";
 import { toPublicProblem } from "./problems";
+import { isInstantKind, prepareRun, prepareSubmission } from "./questionKinds";
 import { LEVELS, levelOf, roundMsFor, type Level } from "./levels";
 import { achievementsForMatch, battleFacts, levelInfo, tierOf, xpFor, type Achievement, type MatchResult } from "../progress/progress";
 
@@ -473,15 +473,11 @@ export async function adminEndBattle(io: Server, roomId: string) {
 export function registerBattle(io: Server, socket: Socket) {
   socket.on(
     "battle:submit",
-    async (payload: { roomId?: string; language?: string; code?: string } = {}) => {
-      const { roomId, language, code } = payload;
+    async (payload: { roomId?: string; language?: string; code?: string; answer?: string | number } = {}) => {
+      const { roomId } = payload;
 
-      if (!roomId || !language || typeof code !== "string") {
+      if (!roomId) {
         socket.emit("battle:error", { message: "Invalid submission" });
-        return;
-      }
-      if (!isLanguageId(language)) {
-        socket.emit("battle:error", { message: `Unsupported language: ${language}` });
         return;
       }
 
@@ -495,11 +491,19 @@ export function registerBattle(io: Server, socket: Socket) {
         return;
       }
 
+      const problem = await getProblemById(room.problemId);
+      if (!problem) {
+        socket.emit("battle:error", { message: "Problem not found" });
+        return;
+      }
+
       const roundIndex = room.round;
       const submittedAt = Date.now(); // points count from Submit, not from queue time
-      const isMarathon = room.mode === "marathon";
+      // One answer per question in Marathon, and always for output and choice questions
+      // (otherwise you could just try every option)
+      const oneShot = room.mode === "marathon" || isInstantKind(problem.kind);
       const triedField = `r${roundIndex}:tried:${playerKey(socket)}`;
-      if (isMarathon && room[triedField]) {
+      if (oneShot && room[triedField]) {
         socket.emit("battle:error", { message: "You already used your answer for this question — wait for the next one" });
         return;
       }
@@ -512,9 +516,9 @@ export function registerBattle(io: Server, socket: Socket) {
         return;
       }
 
-      const problem = await getProblemById(room.problemId);
-      if (!problem) {
-        socket.emit("battle:error", { message: "Problem not found" });
+      const prepared = prepareSubmission(problem, payload);
+      if (prepared.type === "error") {
+        socket.emit("battle:error", { message: prepared.message });
         return;
       }
 
@@ -526,27 +530,34 @@ export function registerBattle(io: Server, socket: Socket) {
         return;
       }
 
-      // Marathon: claim this player's one answer atomically
-      if (isMarathon && !(await redis.hsetnx(roomKey(roomId), triedField, "1"))) {
+      // One-answer questions: claim this player's answer atomically
+      if (oneShot && !(await redis.hsetnx(roomKey(roomId), triedField, "1"))) {
         await redis.del(lockKey);
         socket.emit("battle:error", { message: "You already used your answer for this question — wait for the next one" });
         return;
       }
 
-      await redis.hset(roomKey(roomId), `lang:${playerKey(socket)}`, language); // for "favourite language" stats
+      if (prepared.type === "sandbox") {
+        await redis.hset(roomKey(roomId), `lang:${playerKey(socket)}`, prepared.language); // for "favourite language" stats
+      }
 
       try {
         socket.emit("battle:submission_queued");
         socket.to(roomId).emit("battle:opponent_submitted", { playerId: playerKey(socket) });
 
-        const job = await submissionQueue.add("submit", {
-          language,
-          code,
-          tests: problem.tests,
-          roomId,
-          playerId: playerKey(socket),
-        });
-        const result = (await job.waitUntilFinished(submissionEvents, 60_000)) as JudgeResult;
+        let result: JudgeResult;
+        if (prepared.type === "instant") {
+          result = prepared.result;
+        } else {
+          const job = await submissionQueue.add("submit", {
+            language: prepared.language,
+            code: prepared.code,
+            tests: problem.tests,
+            roomId,
+            playerId: playerKey(socket),
+          });
+          result = (await job.waitUntilFinished(submissionEvents, 60_000)) as JudgeResult;
+        }
 
         socket.emit("battle:result", result);
         io.to(roomId).emit("battle:progress", {
@@ -560,14 +571,14 @@ export function registerBattle(io: Server, socket: Socket) {
         const index = Number(roundIndex);
         if (result.passed === result.total) {
           await awardSolve(io, roomId, index, playerKey(socket), submittedAt);
-        } else if (isMarathon) {
+        } else if (oneShot) {
           await penalizeWrong(io, roomId, index, playerKey(socket));
         } else {
           await redis.hincrby(roomKey(roomId), `r${index}:wrong:${playerKey(socket)}`, 1);
         }
       } catch (err) {
         console.error("battle:submit failed:", err);
-        if (isMarathon) await redis.hdel(roomKey(roomId), triedField); // not the player's fault: give the answer back
+        if (oneShot) await redis.hdel(roomKey(roomId), triedField); // not the player's fault: give the answer back
         socket.emit("battle:error", { message: "Submission failed, please try again" });
       } finally {
         await redis.del(lockKey);
@@ -578,17 +589,23 @@ export function registerBattle(io: Server, socket: Socket) {
   // Run code on custom input: not judged; the opponent only sees that you ran something
   socket.on(
     "battle:run",
-    async (payload: { roomId?: string; language?: string; code?: string; input?: string } = {}) => {
-      const { roomId, language, code } = payload;
+    async (payload: { roomId?: string; language?: string; code?: string; answer?: string; input?: string } = {}) => {
+      const { roomId } = payload;
       const input = typeof payload.input === "string" ? payload.input.slice(0, 10_000) : "";
 
-      if (!roomId || !language || typeof code !== "string" || !isLanguageId(language)) {
+      if (!roomId) {
         socket.emit("battle:error", { message: "Invalid run request" });
         return;
       }
       const room = await redis.hgetall(roomKey(roomId));
       if (room.status !== "in_progress" || (playerKey(socket) !== room.player1 && playerKey(socket) !== room.player2)) {
         socket.emit("battle:error", { message: "You can only run code during your battle" });
+        return;
+      }
+      const problem = await getProblemById(room.problemId);
+      const program = problem ? prepareRun(problem, payload) : null;
+      if (!program) {
+        socket.emit("battle:error", { message: "There is nothing to run for this question" });
         return;
       }
 
@@ -608,7 +625,7 @@ export function registerBattle(io: Server, socket: Socket) {
       try {
         socket.to(roomId).emit("battle:opponent_ran", { playerId: playerKey(socket) });
         const job = await submissionQueue.add("run", {
-          mode: "run", language, code, input, tests: [], roomId, playerId: playerKey(socket),
+          mode: "run", language: program.language, code: program.code, input, tests: [], roomId, playerId: playerKey(socket),
         });
         const result = await job.waitUntilFinished(submissionEvents, 60_000);
         socket.emit("battle:run_result", result);
@@ -632,7 +649,7 @@ export function registerBattle(io: Server, socket: Socket) {
       socket.emit("battle:error", { message: "Hints are only available during your battle" });
       return;
     }
-    if (room.mode === "marathon" && room[`r${room.round}:tried:${me}`]) {
+    if (room[`r${room.round}:tried:${me}`]) {
       socket.emit("battle:error", { message: "You already used your answer for this question" });
       return;
     }

@@ -49,13 +49,26 @@ export interface TestCase {
   expectedOutput: string;
 }
 
+// code: write a program; fix: fix one buggy line; blank: type the missing line;
+// output: type what the program prints; choice: pick one of four answers
+export type QuestionKind = "code" | "fix" | "blank" | "output" | "choice";
+
+export interface QuestionContent {
+  language?: LanguageId;
+  code?: string;      // fix: the buggy program; output: the program to read; choice: optional snippet
+  template?: string;  // blank: the program with ____ where the missing line goes
+  options?: string[]; // choice
+}
+
 export interface PublicProblem {
   id: string;
+  kind?: QuestionKind;
   title: string;
   difficulty: "easy" | "medium" | "hard";
   description: string;
   examples: TestCase[];
   starterCode: Record<LanguageId, string>;
+  content?: QuestionContent;
 }
 
 export interface RoundInfo {
@@ -276,6 +289,7 @@ export interface SoloResult {
   result: JudgeResult;
   solved: boolean;
   timeMs?: number;
+  correctAnswer?: string | number; // output and choice questions: shown after you answer
   daily?: {
     rank: number;
     firstSolve: boolean;
