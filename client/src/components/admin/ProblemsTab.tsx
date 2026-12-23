@@ -6,8 +6,9 @@ import {
   checkTests, createProblem, deleteProblem, getProblem, listProblems, setProblemHidden, updateProblem,
   type AdminProblem, type AdminProblemSummary,
 } from "@/lib/admin";
+import { KIND_INFO, KINDS_LIST } from "@/components/QuestionAnswer";
 import { LANGUAGES, LANGUAGE_LABELS } from "@/lib/prefs";
-import type { JudgeResult, LanguageId, TestCase } from "@/lib/types";
+import type { JudgeResult, LanguageId, QuestionKind, TestCase } from "@/lib/types";
 import { Badge, CODE_AREA, INPUT, Message, Panel, errorText, type Status } from "./ui";
 
 const EMPTY_CASE: TestCase = { input: "", expectedOutput: "" };
@@ -41,8 +42,41 @@ function CaseList({ label, cases, onChange, max }: { label: string; cases: TestC
   );
 }
 
+// Read-only view of a question bank item (its content comes from the bank files)
+function BankPreview({ problem }: { problem: AdminProblem }) {
+  const c = problem.content ?? {};
+  const kind = problem.kind ?? "code";
+  const program = kind === "blank" ? c.template : c.code;
+  return (
+    <Panel title={`${KIND_INFO[kind].emoji} ${KIND_INFO[kind].label} question`}>
+      <p className="mb-3 font-bold text-muted">
+        This question comes from the question bank. You can change its title, difficulty, description and visibility here.
+      </p>
+      {program && <pre className={`${CODE_AREA} whitespace-pre`}>{program}</pre>}
+      {kind === "choice" && (
+        <ol className="mt-3 list-[upper-alpha] space-y-1 pl-6 font-bold">
+          {(c.options ?? []).map((o, i) => (
+            <li key={i} className={i === Number(c.answer) ? "text-green-dark underline" : ""}>{o}{i === Number(c.answer) ? " ✓" : ""}</li>
+          ))}
+        </ol>
+      )}
+      {kind !== "choice" && c.answer !== undefined && (
+        <p className="mt-3 font-bold">Answer: <code className="whitespace-pre-wrap font-code">{String(c.answer)}</code></p>
+      )}
+      {c.solution && (
+        <details className="mt-3 font-bold">
+          <summary className="cursor-pointer">Fixed program</summary>
+          <pre className={`${CODE_AREA} mt-2 whitespace-pre`}>{c.solution}</pre>
+        </details>
+      )}
+      {problem.tests.length > 0 && <p className="mt-3 font-bold text-muted">{problem.tests.length} tests</p>}
+    </Panel>
+  );
+}
+
 function ProblemEditor({ initial, onDone }: { initial: AdminProblem | null; onDone: (message?: string) => void }) {
   const isNew = initial === null;
+  const isBank = (initial?.kind ?? "code") !== "code";
   const [id, setId] = useState(initial?.id ?? "");
   const [title, setTitle] = useState(initial?.title ?? "");
   const [difficulty, setDifficulty] = useState<AdminProblem["difficulty"]>(initial?.difficulty ?? "easy");
@@ -78,7 +112,7 @@ function ProblemEditor({ initial, onDone }: { initial: AdminProblem | null; onDo
   };
 
   const save = async () => {
-    if (checkedTests !== JSON.stringify(tests) &&
+    if (!isBank && checkedTests !== JSON.stringify(tests) &&
         !window.confirm("These tests haven't passed a reference solution yet. Save anyway?")) return;
     setBusy(true);
     setStatus(null);
@@ -117,6 +151,9 @@ function ProblemEditor({ initial, onDone }: { initial: AdminProblem | null; onDo
         </div>
       </Panel>
 
+      {isBank && initial && <BankPreview problem={initial} />}
+
+      {!isBank && <>
       <Panel title="Examples (shown to players)">
         <CaseList label="Examples" cases={examples} onChange={setExamples} max={5} />
       </Panel>
@@ -157,6 +194,7 @@ function ProblemEditor({ initial, onDone }: { initial: AdminProblem | null; onDo
           </div>
         )}
       </Panel>
+      </>}
 
       <Message status={status} />
       <div className="flex flex-wrap gap-3">
@@ -167,8 +205,13 @@ function ProblemEditor({ initial, onDone }: { initial: AdminProblem | null; onDo
   );
 }
 
+const PAGE_SIZE = 50;
+
 export function ProblemsTab() {
   const [list, setList] = useState<AdminProblemSummary[] | null>(null);
+  const [kindFilter, setKindFilter] = useState<QuestionKind | "all">("all");
+  const [search, setSearch] = useState("");
+  const [shown, setShown] = useState(PAGE_SIZE);
   const [editing, setEditing] = useState<AdminProblem | "new" | null>(null);
   const [status, setStatus] = useState<Status>(null);
 
@@ -217,27 +260,46 @@ export function ProblemsTab() {
     );
   }
 
+  const query = search.trim().toLowerCase();
+  const filtered = (list ?? []).filter(
+    (p) => (kindFilter === "all" || p.kind === kindFilter) &&
+      (!query || p.title.toLowerCase().includes(query) || p.id.includes(query))
+  );
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="font-bold text-muted">
-          {list ? `${list.length} problems · ${list.filter((p) => p.hidden).length} hidden` : "Loading…"}
+          {list ? `${list.length} questions · ${list.filter((p) => p.hidden).length} hidden` : "Loading…"}
         </p>
         <Button variant="green" size="sm" onClick={() => setEditing("new")}>+ New problem</Button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <select value={kindFilter} onChange={(e) => { setKindFilter(e.target.value as QuestionKind | "all"); setShown(PAGE_SIZE); }}
+          aria-label="Question type" className={`${INPUT} w-auto`}>
+          <option value="all">All types</option>
+          {KINDS_LIST.map((k) => (
+            <option key={k} value={k}>{KIND_INFO[k].emoji} {KIND_INFO[k].label} ({(list ?? []).filter((p) => p.kind === k).length})</option>
+          ))}
+        </select>
+        <input value={search} onChange={(e) => { setSearch(e.target.value); setShown(PAGE_SIZE); }}
+          placeholder="Search by title or id" aria-label="Search" className={`${INPUT} w-auto flex-1`} />
       </div>
 
       <Message status={status} />
 
       <ul className="flex flex-col gap-3">
-        {list?.map((p) => (
+        {filtered.slice(0, shown).map((p) => (
           <li key={p.id} className={`flex flex-wrap items-center justify-between gap-3 rounded-[18px] border-[3px] border-ink p-4 shadow-chunky-sm ${p.hidden ? "bg-ground" : "bg-white"}`}>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-lg font-extrabold">{p.title}</span>
                 <Badge className="bg-green">{p.difficulty}</Badge>
+                <Badge className="bg-sun">{KIND_INFO[p.kind ?? "code"].label}</Badge>
                 {p.hidden && <Badge>hidden</Badge>}
               </div>
-              <div className="text-sm font-bold text-muted">{p.id} · {p.tests} tests · played {p.plays} times</div>
+              <div className="text-sm font-bold text-muted">{p.id}{p.tests > 0 ? ` · ${p.tests} tests` : ""} · played {p.plays} times</div>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="white" size="sm" onClick={() => void edit(p.id)}>Edit</Button>
@@ -253,6 +315,11 @@ export function ProblemsTab() {
           </li>
         ))}
       </ul>
+      {filtered.length > shown && (
+        <Button variant="white" size="sm" onClick={() => setShown((n) => n + PAGE_SIZE)}>
+          Show more ({filtered.length - shown} left)
+        </Button>
+      )}
     </div>
   );
 }

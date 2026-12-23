@@ -97,16 +97,19 @@ jobs:
         working-directory: server
         run: npm run build
 
-      # The tests run against the compiled build, exactly like production
+      # The tests run against the compiled build, exactly like production.
+      # The main backend only picks coding questions, so the older tests know the answers;
+      # a second one on port 4001 picks the other kinds for the question bank test.
       - name: Start the backend
         working-directory: server
         run: |
-          node dist/index.js > /tmp/server.log 2>&1 &
+          BATTLE_KINDS=code node dist/index.js > /tmp/server.log 2>&1 &
+          PORT=4001 BATTLE_KINDS=fix,blank,output,choice node dist/index.js > /tmp/server-bank.log 2>&1 &
           for i in $(seq 1 30); do
-            curl -sf http://localhost:4000/health && exit 0
+            curl -sf http://localhost:4000/health && curl -sf http://localhost:4001/health && exit 0
             sleep 1
           done
-          cat /tmp/server.log
+          cat /tmp/server.log /tmp/server-bank.log
           exit 1
 
       - name: End-to-end tests
@@ -114,4 +117,4 @@ jobs:
 
       - name: Server log
         if: always()
-        run: cat /tmp/server.log || true
+        run: cat /tmp/server.log /tmp/server-bank.log || true

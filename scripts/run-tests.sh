@@ -6,12 +6,17 @@
 set -u
 cd "$(dirname "$0")/../server"
 
-if ! curl -sf http://localhost:4000/health > /dev/null; then
-  echo "❌ Backend is not running on localhost:4000. Start it first: cd server && npm run dev"
+if ! health=$(curl -sf http://localhost:4000/health); then
+  echo "❌ Backend is not running on localhost:4000. Start it first: cd server && BATTLE_KINDS=code npm run dev"
+  exit 1
+fi
+# The tests send known answers to coding problems, so the backend must only pick those
+if ! grep -q '"battleKinds":\["code"\]' <<< "$health"; then
+  echo "❌ Start the backend with BATTLE_KINDS=code for the tests: cd server && BATTLE_KINDS=code npm run dev"
   exit 1
 fi
 
-SCRIPTS="${*:-try-sandbox try-queue try-modes try-battle-checks try-marathon try-auth-flows try-phase1 try-phase2 try-phase3 try-phase4 try-v21-phase1 try-v21-phase2 try-v21-phase3 try-v21-phase4 try-v21-phase5}"
+SCRIPTS="${*:-try-sandbox try-queue try-modes try-battle-checks try-marathon try-auth-flows try-phase1 try-phase2 try-phase3 try-phase4 try-v21-phase1 try-v21-phase2 try-v21-phase3 try-v21-phase4 try-v21-phase5 try-v22-question-bank}"
 problems=0
 
 for t in $SCRIPTS; do

@@ -2,6 +2,7 @@ import type { TestCase } from "../sandbox/judge";
 import type { LanguageId } from "../sandbox/languages";
 import { EASY_HINTS } from "./hints";
 import { LEVEL_PROBLEMS } from "./levelProblems";
+import { publicContent, type QuestionContent } from "./questionKinds";
 
 export interface Problem {
   id: string;
@@ -283,12 +284,14 @@ export const PROBLEMS: Problem[] = [
   ...LEVEL_PROBLEMS.map((p) => ({ ...p, starterCode: STARTER })),
 ];
 
-// What players are allowed to see (no hidden tests)
-export const toPublicProblem = (p: Problem) => ({
+// What players are allowed to see (no hidden tests, no answers)
+export const toPublicProblem = (p: Problem & { kind?: string; content?: QuestionContent }) => ({
   id: p.id,
+  kind: p.kind ?? "code",
   title: p.title,
   difficulty: p.difficulty,
   description: p.description,
   examples: p.examples,
   starterCode: p.starterCode,
+  content: publicContent(p.kind ?? "code", p.content ?? {}),
 });
