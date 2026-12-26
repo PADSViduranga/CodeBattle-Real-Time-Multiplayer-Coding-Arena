@@ -1,20 +1,32 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Logo } from "@/components/ui/Logo";
 import { SoundToggle } from "@/components/ui/SoundToggle";
 import { BackButton, useTrackPageVisits } from "@/components/ui/BackButton";
+import { endGuest } from "@/lib/guest";
 import type { User } from "@/lib/types";
 
 interface AppNavProps {
-  active: "play" | "practice" | "daily" | "leaderboard" | "history" | "profile" | "settings" | "admin" | "none";
+  active: "home" | "play" | "practice" | "daily" | "leaderboard" | "history" | "profile" | "settings" | "admin" | "none";
   user: User | null;
   onLogout?: () => void;
 }
 
 export function AppNav({ active, user, onLogout }: AppNavProps) {
   useTrackPageVisits();
+  const router = useRouter();
+
+  // Ends any guest session, logs out and returns to the landing page
+  const logout = () => {
+    endGuest();
+    onLogout?.();
+    router.push("/");
+  };
+
   const links = [
+    { key: "home", href: "/home", label: "Home" },
     { key: "play", href: "/play", label: "Play" },
     { key: "practice", href: "/practice", label: "Practice" },
     { key: "daily", href: "/daily", label: "Daily" },
@@ -53,19 +65,22 @@ export function AppNav({ active, user, onLogout }: AppNavProps) {
                 </Link>
                 <Link href="/settings" className="text-sm font-extrabold text-muted underline hover:text-ink">Settings</Link>
                 {onLogout && (
-                  <button onClick={onLogout} className="text-sm font-extrabold text-muted underline hover:text-ink">
+                  <button onClick={logout} className="text-sm font-extrabold text-muted underline hover:text-ink">
                     Log out
                   </button>
                 )}
               </>
             ) : (
-              <span className="rounded-full border-[3px] border-ink bg-white px-4 py-1.5 text-[15px] font-extrabold">Guest</span>
+              <>
+                <span className="rounded-full border-[3px] border-ink bg-white px-4 py-1.5 text-[15px] font-extrabold">Guest</span>
+                <button onClick={logout} className="text-sm font-extrabold text-muted underline hover:text-ink">Leave</button>
+              </>
             )}
           </div>
         </nav>
       </header>
-      {/* Play is the home screen, so every other page gets a Back button */}
-      {active !== "play" && (
+      {/* Every page except Home shows a Back button */}
+      {active !== "home" && (
         <div className="mx-auto max-w-[1200px] px-8 pt-5">
           <BackButton />
         </div>

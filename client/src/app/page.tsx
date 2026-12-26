@@ -4,6 +4,7 @@ import { Mascot } from "@/components/ui/Mascot";
 import { LinkButton } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { SoundToggle } from "@/components/ui/SoundToggle";
+import { GuestButton, SendHome } from "@/components/LandingActions";
 
 function ArrowIcon() {
   return (
@@ -53,6 +54,7 @@ const PROGRESS = [
 export default function LandingPage() {
   return (
     <div className="min-h-screen bg-ground">
+      <SendHome />
       {/* ---------- Navbar ---------- */}
       <header className="border-b-[3px] border-ink bg-white">
         <nav aria-label="Main" className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-8 py-3.5">
@@ -92,7 +94,7 @@ export default function LandingPage() {
           </p>
           <div className="mt-9 flex flex-wrap gap-4">
             <LinkButton href="/play" size="lg">Find a match <ArrowIcon /></LinkButton>
-            <LinkButton href="/play" variant="white" size="lg">Play as guest</LinkButton>
+            <GuestButton>Play as guest</GuestButton>
           </div>
           <div className="mt-8 flex flex-wrap items-center gap-2.5">
             <span className="mr-1 text-[15px] font-extrabold text-muted">Code in</span>

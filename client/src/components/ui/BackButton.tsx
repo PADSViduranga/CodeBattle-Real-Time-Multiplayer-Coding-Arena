@@ -25,7 +25,7 @@ export function useTrackPageVisits() {
 }
 
 // Goes to the previous page, or to `fallback` when the visitor came from outside the app
-export function BackButton({ fallback = "/play" }: { fallback?: string }) {
+export function BackButton({ fallback = "/home" }: { fallback?: string }) {
   const router = useRouter();
 
   const goBack = () => {
