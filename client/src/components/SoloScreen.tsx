@@ -5,10 +5,11 @@ import { useEffect, useState } from "react";
 import type { Socket } from "socket.io-client";
 import { Button } from "@/components/ui/Button";
 import { XpBar } from "@/components/XpBar";
+import { AnswerArea, KIND_INFO, KindBadge, fixedLanguage, isInstant, kindOf, startingCode } from "@/components/QuestionAnswer";
 import { sfx } from "@/lib/sound";
 import { formatDuration } from "@/lib/daily";
 import { DIFFICULTY_LABEL, LANGUAGES, LANGUAGE_LABELS, setPreferredLanguage } from "@/lib/prefs";
-import type { JudgeResult, LanguageId, Level, RunOutput, SoloKind, SoloProblem, SoloResult } from "@/lib/types";
+import type { JudgeResult, LanguageId, Level, QuestionKind, RunOutput, SoloKind, SoloProblem, SoloResult } from "@/lib/types";
 
 const VERDICT_LABEL: Record<string, string> = {
   passed: "Passed",
@@ -41,13 +42,14 @@ const defineTheme: BeforeMount = (monaco) => {
 interface SoloScreenProps {
   kind: SoloKind;
   level?: Level;
+  questionKind?: QuestionKind | "any"; // practice only: one kind of question, or a random mix
   socket: Socket;
   initialLanguage: LanguageId;
   onSolved?: (r: SoloResult) => void;
 }
 
 // Practice and the Daily Challenge: one problem, no rival, a stopwatch instead of a countdown
-export function SoloScreen({ kind, level, socket, initialLanguage, onSolved }: SoloScreenProps) {
+export function SoloScreen({ kind, level, questionKind, socket, initialLanguage, onSolved }: SoloScreenProps) {
   const [data, setData] = useState<SoloProblem | null>(null);
   const [language, setLanguage] = useState<LanguageId>(initialLanguage);
   const [code, setCode] = useState<Record<LanguageId, string> | null>(null);
@@ -60,6 +62,8 @@ export function SoloScreen({ kind, level, socket, initialLanguage, onSolved }: S
   const [hints, setHints] = useState<string[]>([]);
   const [hintBusy, setHintBusy] = useState(false);
   const [solved, setSolved] = useState<SoloResult | null>(null);
+  const [answer, setAnswer] = useState("");
+  const [answered, setAnswered] = useState<SoloResult | null>(null); // output and choice: the one answer given
   const [message, setMessage] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -72,7 +76,9 @@ export function SoloScreen({ kind, level, socket, initialLanguage, onSolved }: S
     const onProblem = (p: SoloProblem) => {
       if (p.kind !== kind) return;
       setData(p);
-      setCode(p.problem.starterCode);
+      setCode(startingCode(p.problem));
+      setAnswer("");
+      setAnswered(null);
       setCustomInput(p.problem.examples[0]?.input ?? "");
       setHints(p.hints);
       setRunOutput(null);
@@ -100,6 +106,7 @@ export function SoloScreen({ kind, level, socket, initialLanguage, onSolved }: S
       setSubmitting(false);
       setLastResult(r.result);
       setTab("results");
+      if (r.correctAnswer !== undefined) setAnswered(r);
       if (r.solved) {
         setSolved(r);
         sfx("win");
@@ -121,7 +128,7 @@ export function SoloScreen({ kind, level, socket, initialLanguage, onSolved }: S
     socket.on("solo:run_result", onRunResult);
     socket.on("solo:result", onResult);
     socket.on("solo:error", onError);
-    socket.emit("solo:start", { kind, level });
+    socket.emit("solo:start", { kind, level, questionKind });
     return () => {
       socket.off("solo:problem", onProblem);
       socket.off("solo:hint", onHint);
@@ -130,7 +137,7 @@ export function SoloScreen({ kind, level, socket, initialLanguage, onSolved }: S
       socket.off("solo:result", onResult);
       socket.off("solo:error", onError);
     };
-  }, [socket, kind, level, onSolved]);
+  }, [socket, kind, level, questionKind, onSolved]);
 
   if (!data || !code) {
     return (
@@ -140,6 +147,11 @@ export function SoloScreen({ kind, level, socket, initialLanguage, onSolved }: S
     );
   }
 
+  const qk = kindOf(data.problem);
+  const instant = isInstant(qk);
+  const usesEditor = qk === "code" || qk === "fix";
+  const lang = fixedLanguage(data.problem) ?? language;
+
   const changeLanguage = (l: LanguageId) => {
     setLanguage(l);
     setPreferredLanguage(l);
@@ -148,19 +160,20 @@ export function SoloScreen({ kind, level, socket, initialLanguage, onSolved }: S
     sfx("run");
     setRunning(true);
     setTab("input");
-    socket.emit("solo:run", { kind, language, code: code[language], input: customInput });
+    socket.emit("solo:run", { kind, language: lang, code: code[lang], answer, input: customInput });
   };
   const submit = () => {
     sfx("submit");
     setSubmitting(true);
     setMessage(null);
-    socket.emit("solo:submit", { kind, language, code: code[language] });
+    socket.emit("solo:submit", { kind, language: lang, code: code[lang], answer });
   };
   const askHint = () => {
     setHintBusy(true);
     socket.emit("solo:hint", { kind });
   };
-  const next = () => socket.emit("solo:start", { kind, level });
+  const next = () => socket.emit("solo:start", { kind, level, questionKind });
+  const needsAnswer = !usesEditor && !answer.trim();
 
   const elapsed = solved?.timeMs ?? Math.max(0, now - data.startedAt);
   const runOk = runOutput?.exitCode === 0 && !runOutput.timedOut;
@@ -182,7 +195,7 @@ export function SoloScreen({ kind, level, socket, initialLanguage, onSolved }: S
                   : "Practice runs don't change your rating. Try another one!"}
               </p>
             </div>
-            {kind === "practice" && <Button onClick={next}>Next problem</Button>}
+            {kind === "practice" && <Button onClick={next}>Next question</Button>}
           </div>
           {daily?.leveledUp && daily.level && (
             <p className="cb-wiggle mt-2 font-display text-2xl font-bold">🎉 Level up! You are now a {daily.level.name}</p>
@@ -202,7 +215,10 @@ export function SoloScreen({ kind, level, socket, initialLanguage, onSolved }: S
         <aside className="flex min-w-0 max-w-[420px] flex-[1_1_320px] flex-col gap-5">
           <section className="rounded-3xl border-[3px] border-ink bg-white p-6 shadow-chunky">
             <div className="flex items-center justify-between gap-3 text-sm font-extrabold uppercase tracking-wider text-muted">
-              <span>{kind === "daily" ? `Daily Challenge · ${data.day}` : "Practice"}</span>
+              <span className="flex flex-wrap items-center gap-2">
+                {kind === "daily" ? `Daily Challenge · ${data.day}` : "Practice"}
+                <KindBadge kind={qk} />
+              </span>
               <span role="timer" aria-label="Time taken" className="rounded-xl border-2 border-ink bg-sun px-2.5 py-0.5 font-code text-base text-ink">
                 {formatDuration(elapsed)}
               </span>
@@ -244,37 +260,55 @@ export function SoloScreen({ kind, level, socket, initialLanguage, onSolved }: S
           )}
         </aside>
 
-        <section aria-label="Code editor" className="flex min-w-0 flex-[999_1_560px] flex-col overflow-hidden rounded-3xl border-[3px] border-ink bg-white shadow-chunky">
+        <section aria-label={usesEditor ? "Code editor" : "Your answer"} className="flex min-w-0 flex-[999_1_560px] flex-col overflow-hidden rounded-3xl border-[3px] border-ink bg-white shadow-chunky">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-ink px-4 py-3.5">
-            <div role="group" aria-label="Language" className="flex gap-1.5 rounded-[14px] border-2 border-ink bg-ground p-1">
-              {LANGUAGES.map((l) => (
-                <button key={l} type="button" aria-pressed={language === l} onClick={() => changeLanguage(l)}
-                  className={`rounded-[10px] border-2 px-3.5 py-2 font-extrabold ${language === l ? "border-ink bg-green" : "border-transparent hover:bg-green-tint"}`}>
-                  {LANGUAGE_LABELS[l]}
-                </button>
-              ))}
-            </div>
+            {qk === "code" ? (
+              <div role="group" aria-label="Language" className="flex gap-1.5 rounded-[14px] border-2 border-ink bg-ground p-1">
+                {LANGUAGES.map((l) => (
+                  <button key={l} type="button" aria-pressed={language === l} onClick={() => changeLanguage(l)}
+                    className={`rounded-[10px] border-2 px-3.5 py-2 font-extrabold ${language === l ? "border-ink bg-green" : "border-transparent hover:bg-green-tint"}`}>
+                    {LANGUAGE_LABELS[l]}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="font-display text-lg font-semibold">
+                {KIND_INFO[qk].emoji} {KIND_INFO[qk].detail}{fixedLanguage(data.problem) ? ` · ${LANGUAGE_LABELS[lang]}` : ""}
+              </span>
+            )}
             <div className="flex gap-2.5">
-              <Button variant="green" size="sm" onClick={run} disabled={running || submitting}>{running ? "Running…" : "▶ Run"}</Button>
-              <Button size="sm" onClick={submit} disabled={submitting || Boolean(solved)}>
-                {solved ? "Solved ✓" : submitting ? "Judging…" : "Submit"}
+              {!instant && (
+                <Button variant="green" size="sm" onClick={run} disabled={running || submitting || needsAnswer}>{running ? "Running…" : "▶ Run"}</Button>
+              )}
+              <Button size="sm" onClick={submit} disabled={submitting || Boolean(solved) || Boolean(answered) || needsAnswer}>
+                {solved ? "Solved ✓" : answered ? "Answered" : submitting ? "Judging…" : "Submit"}
               </Button>
             </div>
           </div>
 
-          <div className="min-h-[320px] flex-1 bg-code">
-            <Editor
-              height="100%"
-              theme="codebattle"
-              beforeMount={defineTheme}
-              language={language}
-              value={code[language]}
-              onChange={(value) => setCode((c) => (c ? { ...c, [language]: value ?? "" } : c))}
-              options={{ fontSize: 16, fontFamily: "var(--font-jetbrains)", minimap: { enabled: false }, scrollBeyondLastLine: false, padding: { top: 16 } }}
-            />
-          </div>
+          {usesEditor ? (
+            <div className="min-h-[320px] flex-1 bg-code">
+              <Editor
+                height="100%"
+                theme="codebattle"
+                beforeMount={defineTheme}
+                language={lang}
+                value={code[lang]}
+                onChange={(value) => setCode((c) => (c ? { ...c, [lang]: value ?? "" } : c))}
+                options={{ fontSize: 16, fontFamily: "var(--font-jetbrains)", minimap: { enabled: false }, scrollBeyondLastLine: false, padding: { top: 16 } }}
+              />
+            </div>
+          ) : (
+            <div className="flex-1">
+              <AnswerArea problem={data.problem} value={answer} onChange={setAnswer} disabled={Boolean(solved) || Boolean(answered) || submitting}
+                outcome={answered ? { correct: answered.solved, correctAnswer: answered.correctAnswer } : null} />
+              {answered && !answered.solved && kind === "practice" && (
+                <div className="px-5 pb-5"><Button onClick={next}>Next question</Button></div>
+              )}
+            </div>
+          )}
 
-          <div className="border-t-[3px] border-ink p-4">
+          {!instant && <div className="border-t-[3px] border-ink p-4">
             <div role="tablist" aria-label="Output panel" className="flex gap-2">
               {[
                 { key: "input" as const, label: "Custom input" },
@@ -303,7 +337,7 @@ export function SoloScreen({ kind, level, socket, initialLanguage, onSolved }: S
             ) : (
               <div className="mt-3.5">
                 {!lastResult ? (
-                  <p className="font-bold text-muted">Submit your code to see how it does on the tests.</p>
+                  <p className="font-bold text-muted">{qk === "blank" ? "Submit your line to see how the program does on the tests." : "Submit your code to see how it does on the tests."}</p>
                 ) : (
                   <>
                     <p className="font-display text-lg font-semibold">
@@ -316,7 +350,7 @@ export function SoloScreen({ kind, level, socket, initialLanguage, onSolved }: S
                 )}
               </div>
             )}
-          </div>
+          </div>}
         </section>
       </div>
     </div>

@@ -11,14 +11,22 @@ Built to show **WebSockets**, **Docker sandboxing**, **Redis** and **concurrency
 ## Features
 
 ### Playing
-- **Three levels**: **Beginner**, **Intermediate** and **Advanced**, with 42 problems (17 easy, 12 medium, 13 hard). You are only matched with players at the same level.
+- **Three levels**: **Beginner**, **Intermediate** and **Advanced**. You are only matched with players at the same level.
+- **4,185 questions in five formats**, picked at random for every round:
+  - 💻 **Write code**: 3,165 problems in any of the 4 languages: the 42 classics plus 3,123 more (1,023 Beginner, 1,059 Intermediate, 1,041 Advanced)
+  - 🐞 **Fix the bug**: 213 programs with one wrong line
+  - ✏️ **Fill the blank**: 251 programs with one missing line
+  - 🔮 **Predict the output**: 409 short programs, type exactly what they print
+  - ❓ **Quiz**: 147 multiple-choice questions on Big-O, data structures and language rules
+
+  Each round first picks a format at random, then a question, so every format shows up often. Predict-the-output and quiz questions take **one answer only**, even in a Quick duel.
 - **Quick duel**: 1 question, the first correct solve wins. 10, 12 or 15 minutes depending on the level.
 - **Marathon**: 10 questions, **one answer per player per question**. The first correct answer wins the round and the next question starts straight away. A wrong answer costs **20 points** and locks you out, so your rival gets their chance. Each question has 2, 3 or 4 minutes depending on the level, and **leftover time carries over** to the next one. Winning rounds back to back builds a **combo**: +10, then +20, up to +30 bonus points. The most points wins.
 - **Speed-based points**: 100 for an instant solve, down to 10 at the buzzer.
 - **Hints**: up to 2 per question, each costing 15 points. Only you see the hint; your rival is told you used one.
 - **Emoji reactions**: 👏 🔥 😮 😅 🤔 GG during a battle, with a short cooldown.
-- **Practice**: solo problems at any level with free hints, no rating.
-- **Daily Challenge**: one Intermediate problem a day for everyone, timed from the moment you open it, with a daily leaderboard, a daily streak and +25 XP.
+- **Practice**: solo questions at any level with free hints, no rating. Pick one format or a random mix; after a quiz or output question you see the right answer.
+- **Daily Challenge**: one Intermediate coding problem a day for everyone, timed from the moment you open it, with a daily leaderboard, a daily streak and +25 XP.
 - **Play a friend**: create a private room, share the 6-character code or invite link, and play in your chosen mode. Friendly matches are unrated.
 - **Rejoin after a refresh**: if you refresh or lose connection, you have 20 seconds to come back to the same battle, with your code, score and timer intact. Your rival sees a countdown.
 - **4 languages**: Python, JavaScript, Java and C++, in a Monaco editor.
@@ -197,7 +205,7 @@ cd server
 cp .env.example .env      # set JWT_SECRET to a long random string
 npm install
 npm run db:migrate
-npm run db:seed           # adds the problems (never overwrites admin edits)
+npm run db:seed           # adds the problems and the question bank (never overwrites admin edits)
 npm run dev               # http://localhost:4000
 ~~~
 
@@ -205,6 +213,7 @@ Useful settings in `.env`:
 - `SMTP_*`: Mailpit by default; use a real SMTP server (for example a Gmail app password) to send real emails
 - `RATE_LIMIT_SCALE`: `1` in production, a bigger number loosens limits while developing
 - `TRUST_PROXY=1` when running behind a reverse proxy, so rate limits see the real visitor IP
+- `BATTLE_KINDS`: which question formats battles and Practice pick, for example `code,choice`. Leave it empty for all five
 
 ### 4. Make yourself an admin
 
@@ -230,11 +239,14 @@ Open http://localhost:3000/play in two windows (one private), pick the same mode
 
 ## Testing
 
-The project has scripted end-to-end tests. With the backend running:
+The project has scripted end-to-end tests. They send known answers, so run the backend with coding questions only, plus a second backend on port 4001 with the other formats for the question bank test:
 
 ~~~bash
-bash scripts/run-tests.sh              # all of them, about 6 minutes
-bash scripts/run-tests.sh try-phase4   # only some
+cd server
+BATTLE_KINDS=code npm run dev                                   # terminal 1
+PORT=4001 BATTLE_KINDS=fix,blank,output,choice npm run dev      # terminal 2
+cd .. && bash scripts/run-tests.sh                              # terminal 3: all of them, about 7 minutes
+bash scripts/run-tests.sh try-phase4                            # only some
 ~~~
 
 | Script | Covers |
@@ -251,6 +263,7 @@ bash scripts/run-tests.sh try-phase4   # only some
 | `try-v21-phase3` | Hints, emoji reactions, Marathon combos |
 | `try-v21-phase4` | XP, player levels, tiers, win streaks, achievements |
 | `try-v21-phase5` | Practice and the Daily Challenge |
+| `try-v22-question-bank` | The question bank: 1,000+ coding problems per level, no answers leak, sample questions checked in the sandbox, every format in Practice and in battles |
 
 **GitHub Actions** runs type checks, lint and the production build for the client, and builds and starts the compiled backend (exactly as in production), then runs the full end-to-end suite against fresh Postgres, Redis, Mailpit and Docker sandbox containers on every push.
 
@@ -285,9 +298,9 @@ bash scripts/run-tests.sh try-phase4   # only some
 |---|---|---|
 | client → server | `queue:join` `{ name, mode, level }` / `queue:leave` | Matchmaking |
 | client → server | `room:create` `{ mode, level }` / `room:join` `{ code }` / `room:cancel` | Private rooms |
-| client → server | `battle:run` / `battle:submit` / `battle:forfeit` | Battle actions |
+| client → server | `battle:run` / `battle:submit` `{ roomId, language, code, answer }` / `battle:forfeit` | Battle actions (`answer` is the line, the output or the option number) |
 | client → server | `battle:hint` / `battle:react` `{ emoji }` | Hints and reactions |
-| client → server | `solo:start` `{ kind, level }` / `solo:hint` / `solo:run` / `solo:submit` | Practice and the Daily Challenge |
+| client → server | `solo:start` `{ kind, level, questionKind }` / `solo:hint` / `solo:run` / `solo:submit` | Practice and the Daily Challenge |
 | server → client | `welcome` | Your stable player id |
 | server → client | `room:created` / `room:error` | Private room code or problem |
 | server → client | `match:found`, `battle:start`, `battle:resume` | Battle starts, or you rejoin one |
@@ -314,11 +327,12 @@ code-battle/
 │       └── lib/               socket, auth, account, admin, sounds, types, preferences
 ├── server/                    Node.js backend
 │   ├── drizzle/               database migrations
+│   ├── data/questions/        the question bank: code, fix, blank, output and choice questions (JSON)
 │   └── src/
 │       ├── admin/             admin API
 │       ├── account/           account settings and email change
 │       ├── auth/              register, login, email confirmation, password reset, JWT, guards
-│       ├── battle/            rounds, points, levels, hints, reactions, rejoin, problems
+│       ├── battle/            rounds, points, levels, hints, reactions, rejoin, problems, question formats
 │       ├── progress/          XP, player levels, tiers, achievements
 │       ├── db/                schema and queries
 │       ├── lib/               Redis, rate limits, player ids, mailer

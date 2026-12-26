@@ -6,6 +6,7 @@ import type { Socket } from "socket.io-client";
 import { LogoMark } from "@/components/ui/Logo";
 import { Button } from "@/components/ui/Button";
 import { SoundToggle } from "@/components/ui/SoundToggle";
+import { AnswerArea, KIND_INFO, KindBadge, fixedLanguage, isInstant, kindOf, startingCode } from "@/components/QuestionAnswer";
 import { sfx } from "@/lib/sound";
 import { LANGUAGES, LANGUAGE_LABELS, setPreferredLanguage, DIFFICULTY_LABEL } from "@/lib/prefs";
 import type {
@@ -113,7 +114,8 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
     resume && resume.index === index ? resume : { solvedPoints: null, failedPenalty: null, attempted: false, hints: [] as string[] };
 
   const [language, setLanguage] = useState<LanguageId>(initialLanguage);
-  const [code, setCode] = useState<Record<LanguageId, string>>(() => loadDraft(draftKey) ?? round.problem.starterCode);
+  const [code, setCode] = useState<Record<LanguageId, string>>(() => loadDraft(draftKey) ?? startingCode(round.problem));
+  const [answer, setAnswer] = useState("");
   const [customInput, setCustomInput] = useState(round.problem.examples[0]?.input ?? "");
   const [tab, setTab] = useState<"input" | "results">("input");
   const [submitting, setSubmitting] = useState(false);
@@ -140,7 +142,8 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
   if (shownRound !== round.index) {
     const resumed = resumedFor(round.index);
     setShownRound(round.index);
-    setCode(loadDraft(draftKey) ?? round.problem.starterCode);
+    setCode(loadDraft(draftKey) ?? startingCode(round.problem));
+    setAnswer("");
     setCustomInput(round.problem.examples[0]?.input ?? "");
     setRunOutput(null);
     setLastResult(null);
@@ -259,7 +262,7 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
       setBubbles((b) => [...b, { id, emoji: r.emoji, mine: r.playerId === myId }].slice(-4));
       setTimeout(() => setBubbles((b) => b.filter((x) => x.id !== id)), 2500);
     };
-    const onRivalSubmitted = () => addFeed(`${rivalName} submitted code!`, "rival");
+    const onRivalSubmitted = () => addFeed(`${rivalName} submitted an answer!`, "rival");
     const onRivalRan = () => addFeed(`${rivalName} is testing their code…`, "rival");
     const onError = (e: { message: string }) => {
       setSubmitting(false);
@@ -306,18 +309,25 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
     setPreferredLanguage(l);
   };
 
+  const qk = kindOf(round.problem);
+  const instant = isInstant(qk);
+  const oneShot = isMarathon || instant; // one answer per question
+  const usesEditor = qk === "code" || qk === "fix";
+  const lang = fixedLanguage(round.problem) ?? language;
+  const needsAnswer = !usesEditor && !answer.trim();
+
   const submit = () => {
     sfx("submit");
     setSubmitting(true);
-    if (isMarathon) setAttempted(true);
-    socket.emit("battle:submit", { roomId: battle.roomId, language, code: code[language] });
+    if (oneShot) setAttempted(true);
+    socket.emit("battle:submit", { roomId: battle.roomId, language: lang, code: code[lang], answer });
   };
 
   const run = () => {
     sfx("run");
     setRunning(true);
     setTab("input");
-    socket.emit("battle:run", { roomId: battle.roomId, language, code: code[language], input: customInput });
+    socket.emit("battle:run", { roomId: battle.roomId, language: lang, code: code[lang], answer, input: customInput });
   };
 
   const askHint = () => {
@@ -349,7 +359,7 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
   const runOk = runOutput?.exitCode === 0 && !runOutput.timedOut;
   const failedStderr = lastResult?.results.find((r) => r.stderr)?.stderr;
   const roundOver = roundEnd !== null && roundEnd.index === round.index;
-  const locked = roundOver || solvedPoints !== null || (isMarathon && attempted);
+  const locked = roundOver || solvedPoints !== null || (oneShot && attempted);
   const rivalAwaySecs = rivalAwayUntil === null ? null : Math.max(0, Math.ceil((rivalAwayUntil - now) / 1000));
 
   const myRoundPts = roundEnd?.roundPoints?.[myId] ?? 0;
@@ -415,6 +425,7 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
                 Question {round.index + 1} of {battle.totalRounds}{round.bonusMs ? ` · +${formatTime(round.bonusMs)} bonus time` : ""}
               </div>
             )}
+            <div className="mb-2"><KindBadge kind={qk} /></div>
             <div className="flex items-start justify-between gap-3">
               <h1 className="font-display text-3xl font-bold leading-tight">{round.problem.title}</h1>
               <span className="rounded-full border-2 border-ink bg-green px-2.5 py-0.5 text-[13px] font-extrabold">{DIFFICULTY_LABEL[round.problem.difficulty]}</span>
@@ -474,39 +485,55 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
         </aside>
 
         {/* Right: editor */}
-        <section aria-label="Code editor" className="cb-rise cb-d1 flex min-w-0 flex-[999_1_600px] flex-col overflow-hidden rounded-3xl border-[3px] border-ink bg-white shadow-chunky">
+        <section aria-label={usesEditor ? "Code editor" : "Your answer"} className="cb-rise cb-d1 flex min-w-0 flex-[999_1_600px] flex-col overflow-hidden rounded-3xl border-[3px] border-ink bg-white shadow-chunky">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-ink px-4 py-3.5">
-            <div role="group" aria-label="Language" className="flex gap-1.5 rounded-[14px] border-2 border-ink bg-ground p-1">
-              {LANGUAGES.map((l) => (
-                <button key={l} type="button" aria-pressed={language === l} onClick={() => changeLanguage(l)}
-                  className={`rounded-[10px] border-2 px-3.5 py-2 font-extrabold ${language === l ? "border-ink bg-green" : "border-transparent hover:bg-green-tint"}`}>
-                  {LANGUAGE_LABELS[l]}
-                </button>
-              ))}
-            </div>
+            {qk === "code" ? (
+              <div role="group" aria-label="Language" className="flex gap-1.5 rounded-[14px] border-2 border-ink bg-ground p-1">
+                {LANGUAGES.map((l) => (
+                  <button key={l} type="button" aria-pressed={language === l} onClick={() => changeLanguage(l)}
+                    className={`rounded-[10px] border-2 px-3.5 py-2 font-extrabold ${language === l ? "border-ink bg-green" : "border-transparent hover:bg-green-tint"}`}>
+                    {LANGUAGE_LABELS[l]}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="font-display text-lg font-semibold">
+                {KIND_INFO[qk].emoji} {KIND_INFO[qk].detail}{fixedLanguage(round.problem) ? ` · ${LANGUAGE_LABELS[lang]}` : ""}
+                {instant && <span className="ml-2 text-sm font-extrabold text-muted">one answer only</span>}
+              </span>
+            )}
             <div className="flex gap-2.5">
-              <Button variant="green" size="sm" onClick={run} disabled={running || submitting || locked}>
-                {running ? "Running…" : "▶ Run"}
-              </Button>
-              <Button size="sm" onClick={submit} disabled={submitting || locked}>
-                {solvedPoints !== null ? "Solved ✓" : failedPenalty !== null ? "Wrong ✗" : submitting ? "Judging…" : isMarathon && attempted ? "Answer sent" : "Submit"}
+              {!instant && (
+                <Button variant="green" size="sm" onClick={run} disabled={running || submitting || locked || needsAnswer}>
+                  {running ? "Running…" : "▶ Run"}
+                </Button>
+              )}
+              <Button size="sm" onClick={submit} disabled={submitting || locked || needsAnswer}>
+                {solvedPoints !== null ? "Solved ✓" : failedPenalty !== null ? "Wrong ✗" : submitting ? "Judging…" : oneShot && attempted ? "Answer sent" : "Submit"}
               </Button>
             </div>
           </div>
 
-          <div className="min-h-[320px] flex-1 bg-code">
-            <Editor
-              height="100%"
-              theme="codebattle"
-              beforeMount={defineTheme}
-              language={language}
-              value={code[language]}
-              onChange={(value) => setCode((c) => ({ ...c, [language]: value ?? "" }))}
-              options={{ fontSize: 16, fontFamily: "var(--font-jetbrains)", minimap: { enabled: false }, scrollBeyondLastLine: false, padding: { top: 16 } }}
-            />
-          </div>
+          {usesEditor ? (
+            <div className="min-h-[320px] flex-1 bg-code">
+              <Editor
+                height="100%"
+                theme="codebattle"
+                beforeMount={defineTheme}
+                language={lang}
+                value={code[lang]}
+                onChange={(value) => setCode((c) => ({ ...c, [lang]: value ?? "" }))}
+                options={{ fontSize: 16, fontFamily: "var(--font-jetbrains)", minimap: { enabled: false }, scrollBeyondLastLine: false, padding: { top: 16 } }}
+              />
+            </div>
+          ) : (
+            <div className="flex-1">
+              <AnswerArea problem={round.problem} value={answer} onChange={setAnswer} disabled={locked || submitting}
+                outcome={instant && (solvedPoints !== null || failedPenalty !== null) ? { correct: solvedPoints !== null } : null} />
+            </div>
+          )}
 
-          <div className="border-t-[3px] border-ink p-4">
+          {!instant && <div className="border-t-[3px] border-ink p-4">
             <div role="tablist" aria-label="Output panel" className="flex gap-2">
               {[
                 { key: "input" as const, label: "Custom input" },
@@ -541,7 +568,7 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
             ) : (
               <div className="mt-3.5">
                 {!lastResult ? (
-                  <p className="font-bold text-muted">Submit your code to see how it does on the tests.</p>
+                  <p className="font-bold text-muted">{qk === "blank" ? "Submit your line to see how the program does on the tests." : "Submit your code to see how it does on the tests."}</p>
                 ) : (
                   <>
                     <p className="font-display text-lg font-semibold">
@@ -566,7 +593,7 @@ export function BattleScreen({ battle, round, scores, roundEnd, myId, socket, in
                 )}
               </div>
             )}
-          </div>
+          </div>}
         </section>
       </div>
 

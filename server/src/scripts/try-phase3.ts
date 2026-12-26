@@ -107,9 +107,9 @@ async function main() {
   const wrong = await call("POST", "/admin/problems/check", { language: "python", code: "print(int(input()) + 2)", tests }, adminToken);
   ok(wrong.data.result?.verdict === "wrong_answer", "Test the tests: a wrong solution is caught", wrong.data.result?.verdict);
 
-  ok(!(await getRandomProblems(1000)).some((p) => p.id === pid), "Hidden problems never appear in battles");
+  ok(!(await getRandomProblems(100_000)).some((p) => p.id === pid), "Hidden problems never appear in battles");
   await call("POST", `/admin/problems/${pid}/hide`, { hidden: false }, adminToken);
-  ok((await getRandomProblems(1000)).some((p) => p.id === pid), "Shown problems can appear in battles");
+  ok((await getRandomProblems(100_000)).some((p) => p.id === pid), "Shown problems can appear in battles");
   await call("POST", `/admin/problems/${pid}/hide`, { hidden: true }, adminToken);
 
   const edited = await call("PUT", `/admin/problems/${pid}`, { ...created.data.problem, title: "Double It!" }, adminToken);

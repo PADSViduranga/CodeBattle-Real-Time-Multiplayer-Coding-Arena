@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Logo } from "@/components/ui/Logo";
 import { SoundToggle } from "@/components/ui/SoundToggle";
+import { BackButton, useTrackPageVisits } from "@/components/ui/BackButton";
 import type { User } from "@/lib/types";
 
 interface AppNavProps {
@@ -12,6 +13,7 @@ interface AppNavProps {
 }
 
 export function AppNav({ active, user, onLogout }: AppNavProps) {
+  useTrackPageVisits();
   const links = [
     { key: "play", href: "/play", label: "Play" },
     { key: "practice", href: "/practice", label: "Practice" },
@@ -22,44 +24,52 @@ export function AppNav({ active, user, onLogout }: AppNavProps) {
   ];
 
   return (
-    <header className="border-b-[3px] border-ink bg-white">
-      <nav aria-label="Main" className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-8 py-3.5">
-        <Logo />
-        <div className="flex flex-wrap gap-2 text-base font-extrabold">
-          {links.map((l) => (
-            <Link
-              key={l.key}
-              href={l.href}
-              aria-current={active === l.key ? "page" : undefined}
-              className={`rounded-xl px-4 py-2.5 ${active === l.key ? "bg-ink text-white" : "hover:bg-green-tint"}`}
-            >
-              {l.label}
-            </Link>
-          ))}
-        </div>
-        <div className="flex items-center gap-3">
-          <SoundToggle />
-          {user ? (
-            <>
-              <Link href="/profile" aria-label="Your profile" className="cb-press flex items-center gap-2.5 rounded-full border-[3px] border-ink bg-white py-1 pl-1 pr-3.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-green font-display text-lg font-bold uppercase">
-                  {user.username[0]}
-                </span>
-                <span className="text-[15px] font-extrabold">{user.username}</span>
-                <span className="rounded-full border-2 border-ink bg-sun px-2.5 py-0.5 text-sm font-extrabold">{user.rating}</span>
+    <>
+      <header className="border-b-[3px] border-ink bg-white">
+        <nav aria-label="Main" className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-8 py-3.5">
+          <Logo />
+          <div className="flex flex-wrap gap-2 text-base font-extrabold">
+            {links.map((l) => (
+              <Link
+                key={l.key}
+                href={l.href}
+                aria-current={active === l.key ? "page" : undefined}
+                className={`rounded-xl px-4 py-2.5 ${active === l.key ? "bg-ink text-white" : "hover:bg-green-tint"}`}
+              >
+                {l.label}
               </Link>
-              <Link href="/settings" className="text-sm font-extrabold text-muted underline hover:text-ink">Settings</Link>
-              {onLogout && (
-                <button onClick={onLogout} className="text-sm font-extrabold text-muted underline hover:text-ink">
-                  Log out
-                </button>
-              )}
-            </>
-          ) : (
-            <span className="rounded-full border-[3px] border-ink bg-white px-4 py-1.5 text-[15px] font-extrabold">Guest</span>
-          )}
+            ))}
+          </div>
+          <div className="flex items-center gap-3">
+            <SoundToggle />
+            {user ? (
+              <>
+                <Link href="/profile" aria-label="Your profile" className="cb-press flex items-center gap-2.5 rounded-full border-[3px] border-ink bg-white py-1 pl-1 pr-3.5">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-green font-display text-lg font-bold uppercase">
+                    {user.username[0]}
+                  </span>
+                  <span className="text-[15px] font-extrabold">{user.username}</span>
+                  <span className="rounded-full border-2 border-ink bg-sun px-2.5 py-0.5 text-sm font-extrabold">{user.rating}</span>
+                </Link>
+                <Link href="/settings" className="text-sm font-extrabold text-muted underline hover:text-ink">Settings</Link>
+                {onLogout && (
+                  <button onClick={onLogout} className="text-sm font-extrabold text-muted underline hover:text-ink">
+                    Log out
+                  </button>
+                )}
+              </>
+            ) : (
+              <span className="rounded-full border-[3px] border-ink bg-white px-4 py-1.5 text-[15px] font-extrabold">Guest</span>
+            )}
+          </div>
+        </nav>
+      </header>
+      {/* Play is the home screen, so every other page gets a Back button */}
+      {active !== "play" && (
+        <div className="mx-auto max-w-[1200px] px-8 pt-5">
+          <BackButton />
         </div>
-      </nav>
-    </header>
+      )}
+    </>
   );
 }

@@ -47,7 +47,7 @@ app.use("/api", blockBanned);
 
 app.get("/health", async (_req, res) => {
   const redisStatus = await redis.ping().catch(() => "down");
-  res.json({ status: "ok", redis: redisStatus, uptime: process.uptime() });
+  res.json({ status: "ok", redis: redisStatus, uptime: process.uptime(), battleKinds: config.battleKinds });
 });
 
 app.use("/api/auth", authRouter);

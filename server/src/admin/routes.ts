@@ -242,7 +242,8 @@ interface ProblemInput {
   hidden: boolean;
 }
 
-function readProblem(body: unknown, isNew: boolean): ProblemInput | string {
+// withTests = false for the non-code kinds: their tests and content come from the question bank
+function readProblem(body: unknown, isNew: boolean, withTests = true): ProblemInput | string {
   const b = (body ?? {}) as Record<string, unknown>;
   const id = text(b.id).trim();
   const title = text(b.title).trim();
@@ -252,22 +253,24 @@ function readProblem(body: unknown, isNew: boolean): ProblemInput | string {
   if (title.length < 3 || title.length > 120) return "Title must be 3 to 120 characters";
   if (!DIFFICULTIES.includes(difficulty)) return "Pick a difficulty";
   if (description.length < 10 || description.length > 5000) return "Description must be 10 to 5,000 characters";
+  const hidden = b.hidden === undefined ? isNew : Boolean(b.hidden);
+  if (!withTests) return { id, title, difficulty, description, examples: [], tests: [], hidden };
   const examples = readCases(b.examples, 1, 5, "Examples");
   if (typeof examples === "string") return examples;
   const tests = readCases(b.tests, 1, 30, "Tests");
   if (typeof tests === "string") return tests;
-  return { id, title, difficulty, description, examples, tests, hidden: b.hidden === undefined ? isNew : Boolean(b.hidden) };
+  return { id, title, difficulty, description, examples, tests, hidden };
 }
 
 const plays = sql<number>`(select count(*) from matches m where m.problem_id = problems.id)`.mapWith(Number);
 
 adminRouter.get("/problems", async (_req, res) => {
   const rows = await db
-    .select({ id: problems.id, title: problems.title, difficulty: problems.difficulty, hidden: problems.hidden,
-      tests: problems.tests, createdAt: problems.createdAt, plays })
+    .select({ id: problems.id, kind: problems.kind, title: problems.title, difficulty: problems.difficulty, hidden: problems.hidden,
+      tests: sql<number>`jsonb_array_length(${problems.tests})`, createdAt: problems.createdAt, plays })
     .from(problems)
     .orderBy(desc(problems.createdAt));
-  res.json({ problems: rows.map((p) => ({ ...p, tests: p.tests.length })) });
+  res.json({ problems: rows });
 });
 
 adminRouter.get("/problems/:id", async (req, res) => {
@@ -322,15 +325,21 @@ adminRouter.post("/problems", async (req, res) => {
 
 adminRouter.put("/problems/:id", async (req, res) => {
   const id = String(req.params.id);
-  const input = readProblem(req.body, false);
+  const [existing] = await db.select({ kind: problems.kind }).from(problems).where(eq(problems.id, id)).limit(1);
+  if (!existing) {
+    res.status(404).json({ error: "Problem not found" });
+    return;
+  }
+  const isCode = existing.kind === "code";
+  const input = readProblem(req.body, false, isCode);
   if (typeof input === "string") {
     res.status(400).json({ error: input });
     return;
   }
   const [problem] = await db
     .update(problems)
-    .set({ title: input.title, difficulty: input.difficulty, description: input.description,
-      examples: input.examples, tests: input.tests, hidden: input.hidden })
+    .set({ title: input.title, difficulty: input.difficulty, description: input.description, hidden: input.hidden,
+      ...(isCode ? { examples: input.examples, tests: input.tests } : {}) })
     .where(eq(problems.id, id))
     .returning();
   if (!problem) {
