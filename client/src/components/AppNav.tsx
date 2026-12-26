@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Logo } from "@/components/ui/Logo";
 import { SoundToggle } from "@/components/ui/SoundToggle";
+import { ICON_BUTTON, LogoutIcon, SettingsIcon } from "@/components/ui/NavIcons";
 import { BackButton, useTrackPageVisits } from "@/components/ui/BackButton";
 import { endGuest } from "@/lib/guest";
 import type { User } from "@/lib/types";
@@ -40,7 +41,7 @@ export function AppNav({ active, user, onLogout }: AppNavProps) {
       <header className="border-b-[3px] border-ink bg-white">
         <nav aria-label="Main" className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-8 py-3.5">
           <Logo />
-          <div className="flex flex-wrap gap-2 text-base font-extrabold">
+          <div className="order-3 flex w-full flex-wrap gap-2 text-base font-extrabold">
             {links.map((l) => (
               <Link
                 key={l.key}
@@ -52,7 +53,7 @@ export function AppNav({ active, user, onLogout }: AppNavProps) {
               </Link>
             ))}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="order-2 flex items-center gap-3">
             <SoundToggle />
             {user ? (
               <>
@@ -63,17 +64,21 @@ export function AppNav({ active, user, onLogout }: AppNavProps) {
                   <span className="text-[15px] font-extrabold">{user.username}</span>
                   <span className="rounded-full border-2 border-ink bg-sun px-2.5 py-0.5 text-sm font-extrabold">{user.rating}</span>
                 </Link>
-                <Link href="/settings" className="text-sm font-extrabold text-muted underline hover:text-ink">Settings</Link>
+                <Link href="/settings" aria-label="Settings" title="Settings" className={`${ICON_BUTTON} bg-white`}>
+                  <SettingsIcon />
+                </Link>
                 {onLogout && (
-                  <button onClick={logout} className="text-sm font-extrabold text-muted underline hover:text-ink">
-                    Log out
+                  <button type="button" onClick={logout} aria-label="Log out" title="Log out" className={`${ICON_BUTTON} bg-rival-tint`}>
+                    <LogoutIcon />
                   </button>
                 )}
               </>
             ) : (
               <>
                 <span className="rounded-full border-[3px] border-ink bg-white px-4 py-1.5 text-[15px] font-extrabold">Guest</span>
-                <button onClick={logout} className="text-sm font-extrabold text-muted underline hover:text-ink">Leave</button>
+                <button type="button" onClick={logout} aria-label="Leave guest mode" title="Leave guest mode" className={`${ICON_BUTTON} bg-rival-tint`}>
+                  <LogoutIcon />
+                </button>
               </>
             )}
           </div>
