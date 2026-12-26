@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
 import { getPlayerId, getSocket, reconnectSocket } from "@/lib/socket";
 import { clearToken, fetchMe } from "@/lib/auth";
+import { getGuestName, saveGuestName, startGuest } from "@/lib/guest";
+import { useRouter } from "next/navigation";
 import {
   getPreferredLanguage, getPreferredLevel, getPreferredMode, setPreferredLanguage, setPreferredLevel, setPreferredMode,
 } from "@/lib/prefs";
@@ -34,7 +36,8 @@ export default function PlayPage() {
   const [language, setLanguage] = useState<LanguageId>(getPreferredLanguage);
   const [mode, setMode] = useState<BattleMode>(getPreferredMode);
   const [level, setLevel] = useState<Level>(getPreferredLevel);
-  const [guestName, setGuestName] = useState("");
+  const [guestName, setGuestName] = useState(getGuestName);
+  const router = useRouter();
   const [battle, setBattle] = useState<BattleStart | null>(null);
   const [round, setRound] = useState<RoundInfo | null>(null);
   const [scores, setScores] = useState<Record<string, number>>({});
@@ -173,6 +176,13 @@ export default function PlayPage() {
   const handleLoggedIn = (u: User) => {
     setUser(u);
     reconnectSocket();
+    router.push("/home");
+  };
+
+  // Saves the guest name so it is remembered next time
+  const changeGuestName = (name: string) => {
+    setGuestName(name);
+    saveGuestName(name);
   };
 
   const logout = () => {
@@ -198,6 +208,8 @@ export default function PlayPage() {
 
   const findMatch = () => {
     setRoomError(null);
+    // Playing without an account starts a guest session
+    if (!user) startGuest();
     socket?.emit("queue:join", { name: guestName, mode, level });
     setPhase("queued");
   };
@@ -291,7 +303,7 @@ export default function PlayPage() {
       level={level}
       onLevel={chooseLevel}
       guestName={guestName}
-      onGuestName={setGuestName}
+      onGuestName={changeGuestName}
       onLanguage={chooseLanguage}
       onMode={chooseMode}
       onFindMatch={findMatch}
